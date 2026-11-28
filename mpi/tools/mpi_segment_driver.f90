@@ -127,7 +127,7 @@ program mpi_segment_driver
     call update_adaptive_dt();dt=clip_step_to_target(integration_time,dt,final_time)
     call parallel_require_collective(n_steps<huge(1),'step count exceeds integer range')
     n_steps=n_steps+1;integration_time=integration_time+dt
-    call advance_rk_step(.true.)
+    call advance_rk_step(.true.,halos_ready=.true.)
     call apply_parallel_perturbation(layout,injected)
     call sample_parallel_observer(calendar)
     if(periodic_output_due(integration_time,calendar%next_save))then

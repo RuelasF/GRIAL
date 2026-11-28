@@ -29,7 +29,7 @@ module evolution
   public :: calc_rhs, update_adaptive_dt, initialize_rhs_accelerator, finalize_rhs_accelerator
   public :: calc_rhs_cpu, calc_rhs_accelerator
 #ifdef GRIAL_OVERLAP
-  public :: prepare_overlap_sources, prepare_overlap_polar_fluxes
+  public :: prepare_overlap_sources, prepare_overlap_polar_fluxes, reset_overlap_rhs
   real*8, allocatable :: overlap_sources(:,:,:,:), overlap_flux(:,:,:,:)
   real*8, allocatable :: overlap_polar_flux(:,:,:,:)
   logical :: overlap_sources_ready=.false.,overlap_polar_ready=.false.
@@ -147,6 +147,11 @@ contains
     !$OMP END PARALLEL
     overlap_polar_ready=.true.
   end subroutine prepare_overlap_polar_fluxes
+
+  subroutine reset_overlap_rhs()
+    overlap_sources_ready=.false.
+    overlap_polar_ready=.false.
+  end subroutine reset_overlap_rhs
 #endif
 
   subroutine calc_rhs(p_in, rhs_out)
@@ -159,8 +164,7 @@ contains
       call calc_rhs_cpu(p_in,rhs_out)
     end if
 #ifdef GRIAL_OVERLAP
-    overlap_sources_ready=.false.
-    overlap_polar_ready=.false.
+    call reset_overlap_rhs()
 #endif
   end subroutine calc_rhs
 

@@ -264,7 +264,7 @@ contains
 #endif
       call parallel_require_collective(n_steps<huge(1),'step count exceeds integer range')
       n_steps=n_steps+1;integration_time=integration_time+dt
-      call advance_rk_step(.true.);call apply_parallel_perturbation(layout,injected)
+      call advance_rk_step(.true.,halos_ready=.true.);call apply_parallel_perturbation(layout,injected)
 #ifdef GRIAL_PROFILE
       block
         real*8 :: profile_start

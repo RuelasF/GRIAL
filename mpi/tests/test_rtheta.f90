@@ -146,7 +146,7 @@ contains
       call require(n_steps<=size(history),'bounded test trajectory')
       history(n_steps)=dt
       integration_time=integration_time+dt
-      call advance_rk_step(distributed)
+      call advance_rk_step(distributed,halos_ready=distributed)
     end do
     steps=n_steps
     call require(integration_time==final_time,'final physical time')

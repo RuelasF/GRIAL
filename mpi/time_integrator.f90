@@ -4,7 +4,7 @@ module time_integrator
   use equations, only: cons_to_prim
   use evolution, only: calc_rhs
 #ifdef GRIAL_OVERLAP
-  use evolution, only: prepare_overlap_sources,prepare_overlap_polar_fluxes
+  use evolution, only: prepare_overlap_sources,prepare_overlap_polar_fluxes,reset_overlap_rhs
 #endif
   use conditions, only: set_boundary_conditions,set_boundary_conditions_accelerator
   use output, only: accumulate_radial_mass_budget
@@ -25,9 +25,13 @@ module time_integrator
 
 contains
 
-  subroutine advance_rk_step(distributed)
-    logical, intent(in), optional :: distributed
-    logical :: exchange_halos,state_ok
+  ! Halos may be reused by distributed callers that have refreshed every
+  ! ghost cell for the current primitives after initialization, restart or
+  ! perturbation. The argument must agree across ranks. The final RK stage
+  ! refreshes the halos before returning.
+  subroutine advance_rk_step(distributed,halos_ready)
+    logical, intent(in), optional :: distributed,halos_ready
+    logical :: exchange_halos,state_ok,reuse_halos
 #ifdef GRIAL_OVERLAP
     logical :: overlap_started,polar_started
 #endif
@@ -39,6 +43,8 @@ contains
 
     exchange_halos=.false.
     if (present(distributed)) exchange_halos=distributed
+    reuse_halos=.false.
+    if (present(halos_ready)) reuse_halos=exchange_halos.and.halos_ready
     if (exchange_halos) then
       call parallel_require_active()
       call parallel_require_collective(.not.accelerator_enabled,'distributed RK supports CPU only')
@@ -59,8 +65,9 @@ contains
     end if
 
 #ifdef GRIAL_OVERLAP
+    call reset_overlap_rhs()
     overlap_started=.false.
-    if (exchange_halos) call begin_radial_overlap(p,overlap_started)
+    if (exchange_halos.and..not.reuse_halos) call begin_radial_overlap(p,overlap_started)
 #endif
     !$OMP PARALLEL DO PRIVATE(i,j,k)
     !$ACC PARALLEL LOOP COLLAPSE(3) PRESENT(u,up)
@@ -81,11 +88,11 @@ contains
         call prepare_overlap_polar_fluxes(p)
         call finish_polar_overlap(p)
       end if
-    else
+    else if (.not.reuse_halos) then
       call refresh_stage_primitives(exchange_halos)
     end if
 #else
-    call refresh_stage_primitives(exchange_halos)
+    if (.not.reuse_halos) call refresh_stage_primitives(exchange_halos)
 #endif
 
     ! Integrador Runge-Kutta Fuerte de Preservación de Estabilidad (SSP)
@@ -157,10 +164,10 @@ contains
       if (overlap_started) then
         call prepare_overlap_sources(p)
         call end_radial_overlap(p,polar_started)
-      if (polar_started) then
-        call prepare_overlap_polar_fluxes(p)
-        call finish_polar_overlap(p)
-      end if
+        if (polar_started) then
+          call prepare_overlap_polar_fluxes(p)
+          call finish_polar_overlap(p)
+        end if
       else
         call refresh_stage_primitives(exchange_halos)
       end if

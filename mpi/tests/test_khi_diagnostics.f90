@@ -4,7 +4,7 @@ program test_khi_diagnostics
   implicit none
   integer :: i,k,m,unit_file
   real*8 :: row(9),expected(neq),distance
-  character(len=*), parameter :: folder='/tmp/grhd_khi_diagnostics_test'
+  character(len=*), parameter :: folder='grhd_khi_diagnostics_test'
   nx=40; ny=1; nz=40
   dx=1.0d0/nx; dy=1.0d0; dz=1.0d0/nz
   case_name='KHI'; metric_type='Minkowski'; scheme_name='test'

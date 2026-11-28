@@ -1,8 +1,8 @@
-! Optional MPI lifecycle. No domain decomposition or hydrodynamic communication yet.
+! MPI lifecycle, collective validation and optional profiling.
 module parallel_runtime
   use, intrinsic :: iso_fortran_env, only: error_unit, int64
 #ifdef _OPENMP
-  use omp_lib, only: omp_in_parallel, omp_get_wtime
+  use omp_lib, only: omp_in_parallel
 #endif
 #ifdef USE_MPI
   use mpi_f08
@@ -101,13 +101,20 @@ contains
     integer, intent(in) :: start_step
     integer :: i,unit,ios,close_status
     character(len=80) :: trace_name
+    character(len=19) :: measure
     character(len=:), allocatable :: trace_path
     character(len=16),parameter :: names(profile_halo_polar)=[character(len=16) :: 'cfl','rhs','recovery','halos', &
       'observer','validate_mpi','reconstruct','riemann_loop','source_assembly', &
       'halo_copy','halo_radial','halo_polar']
     do i=1,size(names)
-      write(*,'(A,I0,1X,A,1X,I0,1X,ES24.16E3)') 'GRIAL_PROFILE rank=',parallel_rank, &
-        trim(names(i)),profile_calls(i),profile_seconds(i)
+      select case(names(i))
+      case('reconstruct','riemann_loop','source_assembly')
+        measure='thread_seconds'
+      case default
+        measure='rank_wall_seconds'
+      end select
+      write(*,'(A,I0,1X,A,1X,I0,1X,ES24.16E3,1X,A)') 'GRIAL_PROFILE rank=',parallel_rank, &
+        trim(names(i)),profile_calls(i),profile_seconds(i),'unit='//trim(measure)
     end do
     do i=1,size(profile_labels)
       if (profile_label_calls(i)==0) cycle

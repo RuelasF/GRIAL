@@ -187,7 +187,7 @@ visualization-driver: $(VISUALIZATION_OBJS) $(SRC_DIR)/tests/test_parallel_visua
 	@mkdir -p tests
 	$(FC) $(FFLAGS) -o $(VISUALIZATION_TEST) $(SRC_DIR)/tests/test_parallel_visualization.f90 $(VISUALIZATION_OBJS)
 test-visualization: visualization-driver
-	@fixture_dir=$$(mktemp -d /tmp/grial_visualization_XXXXXX); cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(VISUALIZATION_TEST)) 1 1 4 normal && $(PYTHON) $(abspath $(SRC_DIR))/tools/parallel_vtk.py "$$fixture_dir/good" > "$$fixture_dir/inspection.json"
+	@fixture_dir=$$(mktemp -d -t grial_visualization_XXXXXX) && cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(VISUALIZATION_TEST)) 1 1 4 normal && $(PYTHON) $(abspath $(SRC_DIR))/tools/parallel_vtk.py "$$fixture_dir/good" > "$$fixture_dir/inspection.json"
 test: test-visualization
 test-visualization-mpi: visualization-driver mpi-segment-driver
 ifeq ($(USE_MPI),1)
@@ -202,7 +202,7 @@ observer-driver: $(OBSERVER_OBJS) $(SRC_DIR)/tests/test_parallel_observer.f90
 	@mkdir -p tests
 	$(FC) $(FFLAGS) -o $(OBSERVER_TEST) $(SRC_DIR)/tests/test_parallel_observer.f90 $(OBSERVER_OBJS)
 test-observer: observer-driver
-	@fixture_dir=$$(mktemp -d /tmp/grial_observer_XXXXXX); cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(OBSERVER_TEST)) 1 1 roundtrip
+	@fixture_dir=$$(mktemp -d -t grial_observer_XXXXXX) && cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(OBSERVER_TEST)) 1 1 roundtrip
 test: test-observer
 .PHONY: test-mpi-segments
 test-mpi-segments:
@@ -252,7 +252,7 @@ test-michel-initial: variables.o metrics.o conditions.o $(SRC_DIR)/tests/test_mi
 .PHONY: test-khi-diagnostics
 test-khi-diagnostics: variables.o metrics.o conditions.o output.o $(DIAGNOSTIC_OBJS) $(SRC_DIR)/tests/test_khi_diagnostics.f90
 	$(FC) $(FFLAGS) -o $(TEST_KHI_DIAGNOSTICS_TARGET) $(SRC_DIR)/tests/test_khi_diagnostics.f90 variables.o metrics.o conditions.o output.o $(DIAGNOSTIC_OBJS)
-	OMP_NUM_THREADS=1 ./$(TEST_KHI_DIAGNOSTICS_TARGET)
+	@fixture_dir=$$(mktemp -d -t grial_khi_XXXXXX) && cd "$$fixture_dir" && OMP_NUM_THREADS=1 $(abspath $(TEST_KHI_DIAGNOSTICS_TARGET))
 
 .PHONY: test-sensor-boundaries
 test-sensor-boundaries: variables.o parameters.o parallel_runtime.o metrics.o conditions.o equations.o fluxes.o reconstruction.o initialization.o domain_decomposition.o $(SRC_DIR)/tests/test_sensor_boundaries.f90
@@ -286,7 +286,7 @@ test-gw: test-gw-geometry test-gw-stress test-ppi-gw
 .PHONY: test-ppi-gw
 test-ppi-gw: variables.o metrics.o conditions.o equations.o output.o $(DIAGNOSTIC_OBJS) $(SRC_DIR)/tests/test_ppi_gw_diagnostics.f90
 	$(FC) $(FFLAGS) -o $(TEST_PPI_GW_TARGET) $(SRC_DIR)/tests/test_ppi_gw_diagnostics.f90 variables.o metrics.o conditions.o equations.o output.o $(DIAGNOSTIC_OBJS)
-	@fixture_dir=$$(mktemp -d /tmp/grial_ppi_gw_XXXXXX); OMP_NUM_THREADS=1 ./$(TEST_PPI_GW_TARGET) "$$fixture_dir"
+	@fixture_dir=$$(mktemp -d -t grial_ppi_gw_XXXXXX) && OMP_NUM_THREADS=1 ./$(TEST_PPI_GW_TARGET) "$$fixture_dir"
 
 test-fd: variables.o metrics.o conditions.o $(SRC_DIR)/tests/test_fd_initial.f90
 	$(FC) $(FFLAGS) -o $(TEST_FD_TARGET) $(SRC_DIR)/tests/test_fd_initial.f90 variables.o metrics.o conditions.o
@@ -299,7 +299,7 @@ torus-profiles: variables.o metrics.o conditions.o $(SRC_DIR)/analysis/torus_ini
 .PHONY: test-torus-parameters
 test-torus-parameters: variables.o parameters.o parallel_runtime.o $(SRC_DIR)/tests/test_torus_parameters.f90
 	$(FC) $(FFLAGS) -o $(TEST_TORUS_PARAMETERS_TARGET) $(SRC_DIR)/tests/test_torus_parameters.f90 variables.o parameters.o parallel_runtime.o
-	./$(TEST_TORUS_PARAMETERS_TARGET)
+	@fixture_dir=$$(mktemp -d -t grial_torus_XXXXXX) && cd "$$fixture_dir" && $(abspath $(TEST_TORUS_PARAMETERS_TARGET))
 
 test-fm: variables.o metrics.o conditions.o $(SRC_DIR)/tests/test_fm_initial.f90
 	$(FC) $(FFLAGS) -o $(TEST_FM_TARGET) $(SRC_DIR)/tests/test_fm_initial.f90 variables.o metrics.o conditions.o
@@ -327,15 +327,15 @@ test-minkowski-spherical: variables.o metrics.o $(SRC_DIR)/tests/test_minkowski_
 
 test-cases: variables.o parameters.o parallel_runtime.o metrics.o conditions.o equations.o fluxes.o initialization.o domain_decomposition.o $(SRC_DIR)/tests/test_case_corrections.f90
 	$(FC) $(FFLAGS) -o $(TEST_CASE_CORRECTIONS_TARGET) $(SRC_DIR)/tests/test_case_corrections.f90 variables.o parameters.o parallel_runtime.o metrics.o conditions.o equations.o fluxes.o initialization.o domain_decomposition.o
-	./$(TEST_CASE_CORRECTIONS_TARGET)
+	@fixture_dir=$$(mktemp -d -t grial_cases_XXXXXX) && cd "$$fixture_dir" && $(abspath $(TEST_CASE_CORRECTIONS_TARGET))
 
 test-checkpoint: variables.o metrics.o conditions.o output.o $(DIAGNOSTIC_OBJS) $(SRC_DIR)/tests/test_checkpoint_v5.f90
 	$(FC) $(FFLAGS) -o $(TEST_CHECKPOINT_TARGET) $(SRC_DIR)/tests/test_checkpoint_v5.f90 variables.o metrics.o conditions.o output.o $(DIAGNOSTIC_OBJS)
-	./$(TEST_CHECKPOINT_TARGET)
+	@fixture_dir=$$(mktemp -d -t grial_checkpoint_XXXXXX) && cd "$$fixture_dir" && $(abspath $(TEST_CHECKPOINT_TARGET))
 
 test-output: variables.o metrics.o conditions.o output.o $(DIAGNOSTIC_OBJS) $(SRC_DIR)/tests/test_output_paths.f90
 	$(FC) $(FFLAGS) -o $(TEST_OUTPUT_TARGET) $(SRC_DIR)/tests/test_output_paths.f90 variables.o metrics.o conditions.o output.o $(DIAGNOSTIC_OBJS)
-	./$(TEST_OUTPUT_TARGET)
+	@fixture_dir=$$(mktemp -d -t grial_output_XXXXXX) && cd "$$fixture_dir" && $(abspath $(TEST_OUTPUT_TARGET))
 
 test-acc-reconstruction: variables.o reconstruction.o $(SRC_DIR)/tests/test_accelerator_reconstruction.f90
 	$(FC) $(FFLAGS) -o $(TEST_ACC_RECON_TARGET) $(SRC_DIR)/tests/test_accelerator_reconstruction.f90 variables.o reconstruction.o
@@ -457,7 +457,7 @@ PARALLEL_CHECKPOINT_TEST = tests/test_parallel_checkpoint
 .PHONY: test-checkpoint-parallel test-checkpoint-mpi
 test-checkpoint-parallel: $(filter-out grial.o accelerator.o,$(OBJS)) $(SRC_DIR)/tests/test_parallel_checkpoint.f90
 	$(FC) $(FFLAGS) -o $(PARALLEL_CHECKPOINT_TEST) $(SRC_DIR)/tests/test_parallel_checkpoint.f90 $(filter-out grial.o accelerator.o,$(OBJS))
-	@fixture_dir=$$(mktemp -d /tmp/grial_parallel_checkpoint_XXXXXX); cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(PARALLEL_CHECKPOINT_TEST)) 1 1 report
+	@fixture_dir=$$(mktemp -d -t grial_parallel_checkpoint_XXXXXX) && cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(PARALLEL_CHECKPOINT_TEST)) 1 1 report
 
 test-checkpoint-mpi: test-checkpoint-parallel
 ifeq ($(USE_MPI),1)
@@ -470,7 +470,7 @@ PERTURBATIONS_TEST = tests/test_parallel_perturbations
 .PHONY: test-perturbations test-perturbations-mpi
 test-perturbations: $(filter-out grial.o accelerator.o,$(OBJS)) $(SRC_DIR)/tests/test_parallel_perturbations.f90
 	$(FC) $(FFLAGS) -o $(PERTURBATIONS_TEST) $(SRC_DIR)/tests/test_parallel_perturbations.f90 $(filter-out grial.o accelerator.o,$(OBJS))
-	@fixture_dir=$$(mktemp -d /tmp/grial_perturbations_XXXXXX); cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(PERTURBATIONS_TEST)) 1 1 report
+	@fixture_dir=$$(mktemp -d -t grial_perturbations_XXXXXX) && cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(PERTURBATIONS_TEST)) 1 1 report
 
 test-perturbations-mpi: test-perturbations
 ifeq ($(USE_MPI),1)
@@ -482,7 +482,7 @@ endif
 OBSERVABLES_TEST = tests/test_parallel_observables
 test-observables: $(filter-out grial.o accelerator.o,$(OBJS)) $(SRC_DIR)/tests/test_parallel_observables.f90
 	$(FC) $(FFLAGS) -o $(OBSERVABLES_TEST) $(SRC_DIR)/tests/test_parallel_observables.f90 $(filter-out grial.o accelerator.o,$(OBJS))
-	@fixture_dir=$$(mktemp -d /tmp/grial_observables_XXXXXX); cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(OBSERVABLES_TEST)) 1 1 report
+	@fixture_dir=$$(mktemp -d -t grial_observables_XXXXXX) && cd "$$fixture_dir" && OMP_NUM_THREADS=2 $(abspath $(OBSERVABLES_TEST)) 1 1 report
 
 test-observables-mpi: test-observables
 ifeq ($(USE_MPI),1)

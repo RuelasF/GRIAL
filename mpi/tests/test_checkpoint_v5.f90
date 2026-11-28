@@ -9,9 +9,9 @@ program test_checkpoint_v5
   integer :: failures, unit_file, step_read, i, j, k, component, version
   real*8 :: time_read
   real*8, allocatable :: expected_state(:,:,:,:)
-  character(len=*), parameter :: test_directory = '/tmp/grial_mpi_checkpoint_v8_test'
+  character(len=*), parameter :: test_directory = 'grial_mpi_checkpoint_v8_test'
   character(len=*), parameter :: checkpoint_file = &
-    '/tmp/grial_mpi_checkpoint_v8_test/checkpoint_checkpoint_test_step_000000073.rst'
+    test_directory//'/checkpoint_checkpoint_test_step_000000073.rst'
 
   ! The Python control supplies RLIMIT_FSIZE. GNU Fortran installs a startup
   ! handler for Linux SIGXFSZ, so ignore it here to exercise the returned error.

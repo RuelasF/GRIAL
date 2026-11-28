@@ -70,7 +70,11 @@ agrega el sufijo `_cfl_cache` al ejecutable. `PROFILE=1` construye el perfilador
 
 El perfil separa la copia de capas (`halo_copy`) de los intervalos dentro de
 `MPI_Sendrecv` radial y polar (`halo_radial` y `halo_polar`). Estos intervalos
-forman parte de `halos` e incluyen la espera del vecino.
+forman parte de `halos` e incluyen la espera del vecino. La salida del
+perfil indica la unidad tras cada medición. `reconstruct`, `riemann_loop`
+y `source_assembly` suman segundos de los hilos (`thread_seconds`).
+Las demás regiones acumulan tiempo de pared por rango
+(`rank_wall_seconds`). Las regiones anidadas pueden coincidir en el tiempo.
 
 Con el perfilador activo, `GRIAL_COLLECTIVE_TRACE=1` escribe
 `grial_collectives_step_<inicio>_rank_<rango>.tsv` junto a los diagnósticos de

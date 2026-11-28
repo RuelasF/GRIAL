@@ -28,7 +28,7 @@ contains
     integer, intent(inout) :: failure_count
     integer :: parameter_unit
     real*8, parameter :: tolerance = 2.0d-13
-    character(len=*), parameter :: parameter_file = '/tmp/grhd_jet_preset_test.par'
+    character(len=*), parameter :: parameter_file = 'grhd_jet_preset_test.par'
 
     open(newunit=parameter_unit, file=parameter_file, status='replace', action='write')
     write(parameter_unit,'(A)') 'problem = axisymmetric_jet'

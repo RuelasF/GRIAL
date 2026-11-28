@@ -34,16 +34,7 @@ contains
       real*8 :: collective_start
       collective_start=profile_clock()
 #endif
-#ifdef GRIAL_PROFILE
-    block
-      real*8 :: collective_start
-      collective_start=profile_clock()
-#endif
     call MPI_Allreduce(MPI_IN_PLACE,status,1,MPI_INTEGER,MPI_MAX,MPI_COMM_WORLD,rc)
-#ifdef GRIAL_PROFILE
-      call profile_label_add('parallel_visualization:publish_status:36',collective_start)
-    end block
-#endif
 #ifdef GRIAL_PROFILE
       call profile_label_add('parallel_visualization:agree_status:1',collective_start)
     end block

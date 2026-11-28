@@ -3,7 +3,7 @@ program test_torus_parameters
   use parameters
   implicit none
   integer :: unit_file
-  character(len=*), parameter :: path='/tmp/grial_torus_parameters_test.par'
+  character(len=*), parameter :: path='grial_torus_parameters_test.par'
 
   fd_inner_radius=6.25d0;fd_pressure_max_radius=9.25d0;fd_polytropic_constant=.0015d0
   fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=.002d0

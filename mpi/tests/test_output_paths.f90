@@ -8,7 +8,7 @@ program test_output_paths
   character(len=120) :: title
   logical :: file_exists
   character(len=*), parameter :: test_directory = &
-    '/tmp/grhd_output_path_test/123456789012345678901234567890123456789012345678901234567890'
+    'grhd_output_path_test_123456789012345678901234567890123456789012345678901234567890'
   character(len=*), parameter :: long_prefix = &
     '12345678901234567890123456789012345678901234567890'
   character(len=*), parameter :: expected_file = test_directory // &

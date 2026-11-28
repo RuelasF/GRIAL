@@ -26,6 +26,7 @@ module parallel_checkpoint
   character(len=16), parameter :: COMMIT_MAGIC='GRIAL_CP_COMMIT1',END_MAGIC='GRIAL_CP_END1'
   integer, parameter :: ABI(5)=[storage_size(0),storage_size(0_int64),storage_size(1.0d0), &
     storage_size(.true.),int(z'01020304')]
+  integer, parameter :: READBACK_VALUES=8192
   type :: checkpoint_manifest
     integer :: abi_tag(5)=0,global_shape(3)=0,process_shape(2)=0,halo=0,ranks=0,equations=0,step=0
     logical :: periodic(2)=.false.,applied=.false.
@@ -400,10 +401,8 @@ contains
     integer, intent(out), optional :: status
     type(checkpoint_manifest) :: manifest
     character, allocatable :: configuration(:)
-    real*8, allocatable :: checked_u(:,:,:,:),checked_p(:,:,:,:)
     integer(int64) :: signature(2),descriptor(9),manifest_signature(2)
-    integer(int64) :: checked_events(NUM_EVENT_COUNT),checked_signature(2)
-    real*8 :: checked_delta(neq)
+    integer(int64) :: checked_signature(2)
     character(len=512) :: name,message
     integer :: ios,unit,close_status,manifest_header
     logical :: ok
@@ -472,15 +471,10 @@ contains
     manifest%periodic=[layout%periodic_x,layout%periodic_y]
     manifest%time=integration_time;manifest%step_size=dt;manifest%step=n_steps;manifest%applied=perturbation_applied
     manifest%blocks(:,parallel_rank+1)=descriptor
-    call read_block(trim(name),layout,manifest,checked_u,checked_p,checked_events,checked_delta,ios)
-    if(ios==0)then
-      if(.not.all(checked_u==up).or..not.all(checked_p==p(1:nx,1:ny,1:nz,:)).or. &
-        any(checked_events/=numerical_events).or.any(checked_delta/=numerical_delta_u))ios=1
-    end if
+    call verify_written_block(trim(name),layout,manifest,ios)
     if(ios/=0)call report_checkpoint_io(name,'verify',ios,'block readback failed')
     ok=io_agreement(ios==0)
     if(.not.ok)goto 900
-    deallocate(checked_u,checked_p)
 #ifdef USE_MPI
     call MPI_Gather(descriptor,9,count_type,manifest%blocks,9,count_type,0,MPI_COMM_WORLD,mpi_result)
     call parallel_check_mpi(mpi_result,'checkpoint block descriptors')
@@ -787,6 +781,76 @@ contains
     end if
     if(status/=0)close(unit,iostat=close_status)
   end subroutine open_block_header
+
+  subroutine verify_written_block(path,layout,manifest,status)
+    character(len=*), intent(in) :: path
+    type(domain_layout), intent(in) :: layout
+    type(checkpoint_manifest), intent(in) :: manifest
+    integer, intent(out) :: status
+    integer :: unit,close_status
+    integer(int64) :: signature(2),position,events(NUM_EVENT_COUNT)
+    real*8 :: delta(neq)
+
+    call file_signature(path,signature,status)
+    if(status/=0)return
+    if(any(signature/=manifest%blocks(8:9,layout%rank+1)))then
+      status=1
+      return
+    end if
+    call open_block_header(path,layout,manifest,unit,position,events,delta,status)
+    if(status/=0)return
+    if(any(events/=numerical_events).or.any(delta/=numerical_delta_u))status=1
+    ! The source passed physical_state before writing. Finite, equal payload
+    ! values therefore satisfy the same physical constraints after readback.
+    if(status==0)call compare_block_payload(unit,position,up,status)
+    if(status==0)call compare_block_payload(unit,position,p(1:nx,1:ny,1:nz,:),status)
+    close(unit,iostat=close_status)
+    if(status==0)status=close_status
+  end subroutine verify_written_block
+
+  subroutine compare_block_payload(unit,position,expected,status)
+    integer, intent(in) :: unit
+    integer(int64), intent(inout) :: position
+    real*8, intent(in) :: expected(:,:,:,:)
+    integer, intent(out) :: status
+    real*8 :: buffer(READBACK_VALUES)
+    integer(int64) :: unread
+    integer :: q,k,j,i,offset,amount,span
+
+    status=0
+    unread=size(expected,kind=int64)
+    offset=0
+    amount=0
+    do q=1,size(expected,4)
+      do k=1,size(expected,3)
+        do j=1,size(expected,2)
+          i=1
+          do while(i<=size(expected,1))
+            if(offset==amount)then
+              amount=int(min(unread,int(READBACK_VALUES,int64)))
+              read(unit,pos=position,iostat=status) buffer(:amount)
+              if(status/=0)return
+              inquire(unit=unit,pos=position,iostat=status)
+              if(status/=0)return
+              unread=unread-amount
+              offset=0
+              if(.not.all(ieee_is_finite(buffer(:amount))))then
+                status=1
+                return
+              end if
+            end if
+            span=min(amount-offset,size(expected,1)-i+1)
+            if(any(buffer(offset+1:offset+span)/=expected(i:i+span-1,j,k,q)))then
+              status=1
+              return
+            end if
+            i=i+span
+            offset=offset+span
+          end do
+        end do
+      end do
+    end do
+  end subroutine compare_block_payload
 
   subroutine add_counter_history(total,delta_total,events,delta,status)
     integer(int64), intent(inout) :: total(NUM_EVENT_COUNT)

@@ -535,6 +535,7 @@ contains
     integer :: nx_points, ny_points, nz_points, n_points
     character(len=512) :: full_path
     character(len=100) :: header_line
+    character(len=512) :: io_message
     real*8, allocatable :: pts_buffer(:,:,:,:)
     real*8 :: r_phys, theta_point, phi_point
     real*8 :: geometry_spin, cartesian_position(3)
@@ -574,24 +575,22 @@ contains
     print *, '>>> Guardando frame VTK Binario: ', trim(full_path)
 
     unit_file = 10
-    open(unit_file, file=full_path, status='replace', access='stream', form='unformatted', convert='big_endian', iostat=io_status)
-    if (io_status /= 0) then
-      print *, 'CRITICAL ERROR: No se pudo crear el archivo VTK: ', trim(full_path)
-      return
-    end if
+    open(unit_file, file=full_path, status='replace', access='stream', form='unformatted', convert='big_endian', iostat=io_status, &
+         iomsg=io_message)
+    if (io_status /= 0) call fail_vtk_io('open', full_path, io_message)
 
-    write(unit_file) '# vtk DataFile Version 3.0' // char(10)
+    write(unit_file, err=900, iomsg=io_message) '# vtk DataFile Version 3.0' // char(10)
     write(header_line,'(A,ES24.16E3)') 'GRHD Simulation Data t=',integration_time
-    write(unit_file) trim(header_line) // char(10)
-    write(unit_file) 'BINARY' // char(10)
-    write(unit_file) 'DATASET STRUCTURED_GRID' // char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'BINARY' // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'DATASET STRUCTURED_GRID' // char(10)
 
     write(header_line, '(a, i0, 1x, i0, 1x, i0)') &
       'DIMENSIONS ', nx_points, ny_points, nz_points
-    write(unit_file) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
 
     write(header_line, '(a, i0, a)') 'POINTS ', n_points, ' double'
-    write(unit_file) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
 
     allocate(pts_buffer(3, 1:nx_points, 1:ny_points, 1:nz_points))
 
@@ -639,12 +638,14 @@ contains
       end do
     end do
 
-    write(unit_file) pts_buffer
-    write(unit_file) char(10)
+    write(unit_file, err=900, iomsg=io_message) pts_buffer
+    write(unit_file, err=900, iomsg=io_message) char(10)
     deallocate(pts_buffer)
 
-    call write_vtk_cell_data(unit_file)
-    close(unit_file)
+    call write_vtk_cell_data(unit_file, full_path)
+    call finish_vtk_file(unit_file, full_path)
+    return
+900 call fail_vtk_io('write', full_path, io_message)
   end subroutine save_vtk_data
 
 
@@ -659,6 +660,7 @@ contains
     real*8 :: r_phys, position(3)
     character(len=512) :: full_path
     character(len=100) :: header_line
+    character(len=512) :: io_message
 
     ! Hay nz puntos por anillo: la conectividad periódica une el último con el
     ! primero. Cada cara radial tiene un único punto norte y uno sur.
@@ -744,52 +746,54 @@ contains
     print *, '>>> Guardando frame VTK Binario: ', trim(full_path)
     unit_file = 10
     open(unit_file, file=full_path, status='replace', access='stream', &
-         form='unformatted', convert='big_endian', iostat=io_status)
-    if (io_status /= 0) then
-      print *, 'CRITICAL ERROR: No se pudo crear el archivo VTK: ', trim(full_path)
-      return
-    end if
+         form='unformatted', convert='big_endian', iostat=io_status, &
+         iomsg=io_message)
+    if (io_status /= 0) call fail_vtk_io('open', full_path, io_message)
 
-    write(unit_file) '# vtk DataFile Version 3.0' // char(10)
+    write(unit_file, err=900, iomsg=io_message) '# vtk DataFile Version 3.0' // char(10)
     write(header_line,'(A,ES24.16E3)') 'GRHD Simulation Data t=',integration_time
-    write(unit_file) trim(header_line) // char(10)
-    write(unit_file) 'BINARY' // char(10)
-    write(unit_file) 'DATASET UNSTRUCTURED_GRID' // char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'BINARY' // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'DATASET UNSTRUCTURED_GRID' // char(10)
     write(header_line, '(a, i0, a)') 'POINTS ', n_points, ' double'
-    write(unit_file) trim(header_line) // char(10)
-    write(unit_file) point_buffer
-    write(unit_file) char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) point_buffer
+    write(unit_file, err=900, iomsg=io_message) char(10)
 
     write(header_line, '(a, i0, 1x, i0)') 'CELLS ', n_cells, cell_list_size
-    write(unit_file) trim(header_line) // char(10)
-    write(unit_file) cell_buffer
-    write(unit_file) char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) cell_buffer
+    write(unit_file, err=900, iomsg=io_message) char(10)
     write(header_line, '(a, i0)') 'CELL_TYPES ', n_cells
-    write(unit_file) trim(header_line) // char(10)
-    write(unit_file) cell_types
-    write(unit_file) char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) cell_types
+    write(unit_file, err=900, iomsg=io_message) char(10)
 
-    call write_vtk_cell_data(unit_file)
-    close(unit_file)
+    call write_vtk_cell_data(unit_file, full_path)
+    call finish_vtk_file(unit_file, full_path)
     deallocate(point_buffer, ring_id, north_id, south_id, cell_buffer, cell_types)
+    return
+900 call fail_vtk_io('write', full_path, io_message)
   end subroutine save_vtk_polar_unstructured
 
 
-  subroutine write_vtk_cell_data(unit_file)
+  subroutine write_vtk_cell_data(unit_file, full_path)
     integer, intent(in) :: unit_file
+    character(len=*), intent(in) :: full_path
+    character(len=512) :: io_message
     integer :: eq, i, j, k, n_cells
     character(len=100) :: header_line
     real*8, allocatable :: var_buffer(:,:,:)
 
     n_cells = nx * ny * nz
     write(header_line, '(a, i0)') 'CELL_DATA ', n_cells
-    write(unit_file) trim(header_line) // char(10)
+    write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
     allocate(var_buffer(1:nx, 1:ny, 1:nz))
 
     do eq = 1, neq
       write(header_line, '(a, 1x, a, a)') 'SCALARS', trim(var_names(eq)), ' double 1'
-      write(unit_file) trim(header_line) // char(10)
-      write(unit_file) 'LOOKUP_TABLE default' // char(10)
+      write(unit_file, err=900, iomsg=io_message) trim(header_line) // char(10)
+      write(unit_file, err=900, iomsg=io_message) 'LOOKUP_TABLE default' // char(10)
       do k = 1, nz
         do j = 1, ny
           do i = 1, nx
@@ -800,12 +804,12 @@ contains
           end do
         end do
       end do
-      write(unit_file) var_buffer
-      write(unit_file) char(10)
+      write(unit_file, err=900, iomsg=io_message) var_buffer
+      write(unit_file, err=900, iomsg=io_message) char(10)
     end do
 
-    write(unit_file) 'SCALARS Lapse_alpha double 1' // char(10)
-    write(unit_file) 'LOOKUP_TABLE default' // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'SCALARS Lapse_alpha double 1' // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'LOOKUP_TABLE default' // char(10)
     do k = 1, nz
       do j = 1, ny
         do i = 1, nx
@@ -813,11 +817,11 @@ contains
         end do
       end do
     end do
-    write(unit_file) var_buffer
-    write(unit_file) char(10)
+    write(unit_file, err=900, iomsg=io_message) var_buffer
+    write(unit_file, err=900, iomsg=io_message) char(10)
 
-    write(unit_file) 'SCALARS Shift_beta_r double 1' // char(10)
-    write(unit_file) 'LOOKUP_TABLE default' // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'SCALARS Shift_beta_r double 1' // char(10)
+    write(unit_file, err=900, iomsg=io_message) 'LOOKUP_TABLE default' // char(10)
     do k = 1, nz
       do j = 1, ny
         do i = 1, nx
@@ -826,12 +830,40 @@ contains
         end do
       end do
     end do
-    write(unit_file) var_buffer
-    write(unit_file) char(10)
+    write(unit_file, err=900, iomsg=io_message) var_buffer
+    write(unit_file, err=900, iomsg=io_message) char(10)
 
     deallocate(var_buffer)
+    return
+900 call fail_vtk_io('write', full_path, io_message)
   end subroutine write_vtk_cell_data
 
+
+  subroutine finish_vtk_file(unit_file, full_path)
+    integer, intent(in) :: unit_file
+    character(len=*), intent(in) :: full_path
+    integer :: io_status
+    integer(int64) :: position, file_size
+    character(len=512) :: io_message
+
+    inquire(unit=unit_file, pos=position, iostat=io_status, iomsg=io_message)
+    if (io_status /= 0) call fail_vtk_io('write', full_path, io_message)
+    flush(unit_file, iostat=io_status, iomsg=io_message)
+    if (io_status /= 0) call fail_vtk_io('write', full_path, io_message)
+    close(unit_file, iostat=io_status, iomsg=io_message)
+    if (io_status /= 0) call fail_vtk_io('close', full_path, io_message)
+    ! Some runtimes fail to report a short buffered stream write.
+    inquire(file=full_path, size=file_size, iostat=io_status, iomsg=io_message)
+    if (io_status /= 0) call fail_vtk_io('write', full_path, io_message)
+    if (file_size /= position-1_int64) call fail_vtk_io('write', full_path, 'incomplete VTK file')
+  end subroutine finish_vtk_file
+
+  subroutine fail_vtk_io(operation, path, message)
+    character(len=*), intent(in) :: operation, path, message
+
+    write(error_unit,'(A)') 'VTK '//operation//' failed for '//trim(path)//' - '//trim(message)
+    error stop 1
+  end subroutine fail_vtk_io
 
   subroutine save_vtk_at_time(current_time)
     real*8, intent(in) :: current_time

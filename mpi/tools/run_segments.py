@@ -67,11 +67,11 @@ def run(args):
         previous_step = manifest['segments'][-1]['step']
         previous_time = manifest['segments'][-1]['physical_time']
     else:
-        directory.mkdir(parents=True, exist_ok=False)
         text = case.read_text()
         # A cold configuration avoids ambiguous original relative checkpoint paths.
-        if re.search(r'^\s*restart\s*=\s*(true|\.true\.|t)\s*(#.*)?$',text,re.M|re.I):
+        if re.search(r'^\s*restart\s*=\s*(1|true|\.true\.|yes|si)\s*(#.*)?$',text,re.M|re.I):
             raise ValueError('Use a cold-start case; --resume continues this launcher run')
+        directory.mkdir(parents=True, exist_ok=False)
         manifest = dict(state='new', created=stamp(), executable=str(exe), executable_sha256=sha(exe),
                         parameters=str(case), parameter_sha256=sha(case), segments=[])
         (directory/'original.par').write_text(text)

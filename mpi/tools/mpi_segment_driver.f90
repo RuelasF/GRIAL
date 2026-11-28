@@ -2,7 +2,7 @@
 program mpi_segment_driver
   use variables
   use parallel_runtime
-  use parallel_timing,only:any_time_request,clip_step_to_target
+  use parallel_timing,only:any_time_request,clip_step_to_target,periodic_output_due,next_periodic_index
   use parallel_diagnostics,only:initialize_parallel_diagnostics,finalize_parallel_diagnostics
   use parallel_checkpoint,only:read_parallel_checkpoint_configuration
   use parallel_observer
@@ -29,9 +29,10 @@ program mpi_segment_driver
   character(len=24)::state
   integer::grid(2),ios,i,j,k,quota,session,start_step,last_checkpoint=-1,unit,close_status
   integer::last_vtk=-1
+  integer(int64)::save_slot
   character(len=512)::vtk_root,vtk_path
   real*8::started,budget,margin,step_started,max_step,checkpoint_cost,last_checkpoint_wall,measured,setup_done
-  logical::periodic,injected,stop_requested,checkpoint_requested
+  logical::periodic,injected,stop_requested,checkpoint_requested,physical_checkpoint_due
   interface
     integer(c_int) function c_mkdir(path,permissions)bind(C,name='mkdir')
       import c_char,c_int
@@ -110,6 +111,9 @@ program mpi_segment_driver
   end if
   start_step=n_steps;max_step=0.0d0;checkpoint_cost=0.0d0
   last_checkpoint_wall=wall_time_seconds();setup_done=last_checkpoint_wall-started
+  save_slot=max(1_int64,nint(calendar%next_save/save_interval,kind=int64))
+  if(trim(mode)=='resume'.and.periodic_output_due(integration_time,calendar%next_checkpoint)) &
+    calendar%next_checkpoint=dble(next_periodic_index(integration_time,checkpoint_interval))*checkpoint_interval
   state='completed'
   do while(integration_time<final_time)
     ! Each rank checks its own elapsed clock; a request from any rank stops all.
@@ -126,17 +130,21 @@ program mpi_segment_driver
     call advance_rk_step(.true.)
     call apply_parallel_perturbation(layout,injected)
     call sample_parallel_observer(calendar)
-    if(integration_time>=calendar%next_save)then
+    if(periodic_output_due(integration_time,calendar%next_save))then
       call vtk_now()
-      calendar%next_save=calendar%next_save+save_interval;calendar%save_index=calendar%save_index+1_int64
+      save_slot=save_slot+1_int64
+      calendar%next_save=dble(save_slot)*save_interval
+      calendar%save_index=calendar%save_index+1_int64
     end if
-    checkpoint_requested=integration_time>=calendar%next_checkpoint
+    physical_checkpoint_due=periodic_output_due(integration_time,calendar%next_checkpoint)
+    checkpoint_requested=physical_checkpoint_due
     if(walltime_checkpoint_seconds>0.0d0)checkpoint_requested=checkpoint_requested.or. &
       wall_time_seconds()-last_checkpoint_wall>=walltime_checkpoint_seconds
-    ! Every rank must enter collective checkpoint IO in the same RK step.
+    ! Wall clocks differ per rank: agree before entering collective checkpoint IO.
     checkpoint_requested=any_time_request(checkpoint_requested)
     if(checkpoint_requested)then
-      calendar%next_checkpoint=dble(int(integration_time/checkpoint_interval)+1)*checkpoint_interval
+      if(physical_checkpoint_due) &
+        calendar%next_checkpoint=dble(next_periodic_index(integration_time,checkpoint_interval))*checkpoint_interval
       call checkpoint_now()
     end if
     max_step=max(max_step,wall_time_seconds()-step_started)

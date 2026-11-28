@@ -222,7 +222,16 @@ contains
     all_ok=local_ok
 #endif
     if (.not.all_ok) then
-      if (.not.local_ok) write(error_unit,'(A,I0,2A)') 'PARALLEL ERROR rank=',parallel_rank,': ',trim(message)
+      if (.not.local_ok) then
+        write(error_unit,'(A,I0,2A)') 'PARALLEL ERROR rank=',parallel_rank,': ',trim(message)
+        flush(error_unit)
+      end if
+#ifdef USE_MPI
+      ! All ranks know this check failed. Let the reporting ranks emit the
+      ! reason before a peer can terminate the job with MPI_Abort.
+      call MPI_Barrier(MPI_COMM_WORLD,status)
+      call parallel_check_mpi(status,'MPI_Barrier validation failure')
+#endif
       call parallel_abort('collective validation failed: '//trim(message))
     end if
   end subroutine parallel_require_collective

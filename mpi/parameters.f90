@@ -423,6 +423,13 @@ contains
       call parameter_error(file_name, 0, 'los parametros reales deben ser finitos')
     end if
 
+    ! Compatibilidad de transición para archivos .par y checkpoints anteriores.
+    ! A partir de aquí toda corrida KS queda identificada como esferoidal.
+    if (trim(metric_type) == 'Kerr-Schild' .and. trim(geom_type) == 'Spherical') then
+      write(*,'(A)') 'WARNING: geometry=spherical para Kerr-Schild esta obsoleto; se normaliza a spheroidal.'
+      geom_type = 'Spheroidal'
+    end if
+
     if (polar_mesh_h<=0.0d0.or.polar_mesh_h>1.0d0) &
       call parameter_error(file_name,0,'polar_mesh_h requiere 0 < h <= 1')
     if (polar_mesh_h/=1.0d0) then
@@ -497,13 +504,6 @@ contains
     if (rec_method_id == REC_TVD .and. &
         (tvd_limiter_id < LIM_MINMOD .or. tvd_limiter_id > LIM_MC)) then
       call parameter_error(file_name, 0, 'identificador de limitador TVD invalido')
-    end if
-
-    ! Compatibilidad de transición para archivos .par y checkpoints anteriores.
-    ! A partir de aquí toda corrida KS queda identificada como esferoidal.
-    if (trim(metric_type) == 'Kerr-Schild' .and. trim(geom_type) == 'Spherical') then
-      write(*,'(A)') 'WARNING: geometry=spherical para Kerr-Schild esta obsoleto; se normaliza a spheroidal.'
-      geom_type = 'Spheroidal'
     end if
 
     select case(trim(metric_type))

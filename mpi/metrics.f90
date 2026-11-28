@@ -140,7 +140,7 @@ contains
 
           case default
             print *, "CRITICAL ERROR: Unrecognized geom_type for Minkowski."
-            stop
+            error stop 1
         end select
 
       ! ---------------------------------------------------------
@@ -150,7 +150,7 @@ contains
 
         if (trim(geom_type) /= 'Spherical') then
           print *, "CRITICAL ERROR: EF Metric strictly requires Spherical geometry."
-          stop
+          error stop 1
         end if
 
         if (use_log_r) then
@@ -177,7 +177,7 @@ contains
 
         if (trim(geom_type) /= 'Spheroidal') then
           print *, "CRITICAL ERROR: KS Metric strictly requires Spheroidal geometry."
-          stop
+          error stop 1
         end if
 
         if (use_log_r) then
@@ -198,7 +198,7 @@ contains
 
       case default
         print *, "CRITICAL ERROR: Unrecognized metric_type in metric assignment."
-        stop
+        error stop 1
 
     end select
 

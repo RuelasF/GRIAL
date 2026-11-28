@@ -331,7 +331,7 @@ contains
     subroutine publish_status()
       ios=0
       if(parallel_rank==0)then
-        open(newunit=unit,file=trim(status_path)//'.tmp',status='new',access='stream', &
+        open(newunit=unit,file=trim(status_path)//'.tmp',status='replace',access='stream', &
           form='formatted',action='write',iostat=ios)
         if(ios==0)then
           write(unit,'(A)',iostat=ios)'status='//trim(reason)

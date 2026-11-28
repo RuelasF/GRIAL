@@ -23,6 +23,7 @@ program test_numerical_diagnostics
   adb_idx=1.4d0
   g1=adb_idx/(adb_idx-1.0d0)
   metric_type='Minkowski'
+  curved_metric=.false.
   geom_type='Cartesian'
   tvd_limiter_id=LIM_MC
   use_shock_sensor=.true.

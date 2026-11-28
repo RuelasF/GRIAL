@@ -393,10 +393,12 @@ contains
     integer, intent(in) :: nodes, sweep_dir
     integer, intent(in), optional :: face_offset,global_nodes,face_begin,face_end
     real*8, intent(inout) :: q_L(neq, 0:nodes), q_R(neq, 0:nodes)
-    integer :: i, k, first_face,total_nodes,lo_face,hi_face
+    integer :: i,k,first_face,total_nodes,lo_face,hi_face,method,limiter
+    logical :: radial_edge,near_geometry
+    integer :: event
+    integer(int64) :: counts(7)
     real*8  :: s_min_L, s_max_L, s_min_R, s_max_R
-    real*8  :: p_jump, p_min, p_max
-    real*8  :: rho_jump, rho_min, rho_max
+    real*8 :: p_jump,rho_jump
     real*8 :: atm_factor,p_tol_tvd,rho_tol_tvd,p_tol_weno,rho_tol_weno,p_tol_godunov,rho_tol_godunov
 
     lo_face=0
@@ -419,395 +421,105 @@ contains
     p_tol_godunov=shock_sensor_thresholds(5); rho_tol_godunov=shock_sensor_thresholds(6)
     atm_factor=shock_sensor_thresholds(7)
 
-    select case(rec_method_id)
-
-    case(REC_GODUNOV)
-
-    !$OMP PARALLEL DO PRIVATE(i)
-      do i = lo_face, hi_face
-        q_L(:, i) = prim_1d(:, i)
-        q_R(:, i) = prim_1d(:, i+1)
+    counts=0_int64
+    if (rec_method_id==REC_TVD.and..not.use_shock_sensor) then
+      do k=1,neq
+        do i=lo_face,hi_face
+          s_min_L=prim_1d(k,i)-prim_1d(k,i-1)
+          s_max_L=prim_1d(k,i+1)-prim_1d(k,i)
+          q_L(k,i)=prim_1d(k,i)+0.5d0*tvd_slope(s_min_L,s_max_L,tvd_limiter_id)
+          s_min_R=prim_1d(k,i+1)-prim_1d(k,i)
+          s_max_R=prim_1d(k,i+2)-prim_1d(k,i+1)
+          q_R(k,i)=prim_1d(k,i+1)-0.5d0*tvd_slope(s_min_R,s_max_R,tvd_limiter_id)
+        end do
       end do
-    !$OMP END PARALLEL DO
-
-    case(REC_TVD)
-
-    if (use_shock_sensor) then
-      !$OMP PARALLEL DO PRIVATE(k, i, s_min_L, s_max_L, s_min_R, s_max_R, p_max, p_min, p_jump, rho_max, rho_min, rho_jump)
-        do i = lo_face, hi_face
-          p_max = max(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-          p_min = min(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-          rho_max = max(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-          rho_min = min(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-
-          if (p_max > 1.0d3 * p_floor) then
-            p_jump = (p_max - p_min) / max(p_min, p_floor)
-          else
-            p_jump = 0.0d0
-          end if
-
-          if (rho_max > 1.0d3 * rho_floor) then
-            rho_jump = (rho_max - rho_min) / max(rho_min, rho_floor)
-          else
-            rho_jump = 0.0d0
-          end if
-
-          do k = 1, neq
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 0) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-            else if (prim_1d(eq_de, i) <= atm_factor * rho_floor .or. prim_1d(eq_de, i+1) <= atm_factor * rho_floor) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-            else if (p_jump >= p_tol_godunov .or. rho_jump >= rho_tol_godunov) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-            else
-              s_min_L = prim_1d(k, i) - prim_1d(k, i-1)
-              s_max_L = prim_1d(k, i+1) - prim_1d(k, i)
-              q_L(k, i) = prim_1d(k, i) + 0.5d0 * tvd_slope(s_min_L, s_max_L, tvd_limiter_id)
-
-              s_min_R = prim_1d(k, i+1) - prim_1d(k, i)
-              s_max_R = prim_1d(k, i+2) - prim_1d(k, i+1)
-              q_R(k, i) = prim_1d(k, i+1) - 0.5d0 * tvd_slope(s_min_R, s_max_R, tvd_limiter_id)
-            end if
-          end do
-        end do
-      !$OMP END PARALLEL DO
+      counts(REC_TVD)=int(hi_face-lo_face+1,int64)
     else
-      !$OMP PARALLEL DO PRIVATE(k,i,s_min_L,s_max_L,s_min_R,s_max_R)
-        do k = 1, neq
-          do i = lo_face, hi_face
-            s_min_L = prim_1d(k, i) - prim_1d(k, i-1)
-            s_max_L = prim_1d(k, i+1) - prim_1d(k, i)
-            q_L(k, i) = prim_1d(k, i) + 0.5d0 * tvd_slope(s_min_L, s_max_L, tvd_limiter_id)
-
-            s_min_R = prim_1d(k, i+1) - prim_1d(k, i)
-            s_max_R = prim_1d(k, i+2) - prim_1d(k, i+1)
-            q_R(k, i) = prim_1d(k, i+1) - 0.5d0 * tvd_slope(s_min_R, s_max_R, tvd_limiter_id)
+      limiter=LIM_MC
+      if (rec_method_id==REC_TVD) limiter=tvd_limiter_id
+      do i=lo_face,hi_face
+        method=rec_method_id
+        radial_edge=curved_metric.and.sweep_dir==DIR_X.and.i+first_face<=0
+        if (method/=REC_GODUNOV.and.use_shock_sensor) then
+          p_jump=reconstruction_jump(prim_1d(eq_pr,i-2:i+3),p_floor)
+          rho_jump=reconstruction_jump(prim_1d(eq_de,i-2:i+3),rho_floor)
+          near_geometry=method==REC_MP5.and.curved_metric.and. &
+            ((sweep_dir==DIR_X.and.i+first_face<=3).or. &
+             (sweep_dir==DIR_Y.and.(i+first_face<=2.or.i+first_face>=total_nodes-2)))
+          if (radial_edge.or.prim_1d(eq_de,i)<=atm_factor*rho_floor.or. &
+              prim_1d(eq_de,i+1)<=atm_factor*rho_floor.or. &
+              p_jump>=p_tol_godunov.or.rho_jump>=rho_tol_godunov) then
+            method=REC_GODUNOV
+          else if (method>=REC_WENO3.and.(p_jump>=p_tol_tvd.or.rho_jump>=rho_tol_tvd)) then
+            method=REC_TVD
+          else if (method>=REC_MP5.and.(p_jump>=p_tol_weno.or.rho_jump>=rho_tol_weno.or.near_geometry)) then
+            method=REC_WENO3
+          end if
+        else if (method>=REC_WENO3.and.radial_edge) then
+          method=REC_GODUNOV
+        end if
+        if (do_numerical_diagnostics) counts(method)=counts(method)+1_int64
+        select case(method)
+        case(REC_GODUNOV)
+          q_L(:,i)=prim_1d(:,i)
+          q_R(:,i)=prim_1d(:,i+1)
+        case(REC_TVD)
+          do k=1,neq
+            s_min_L=prim_1d(k,i)-prim_1d(k,i-1)
+            s_max_L=prim_1d(k,i+1)-prim_1d(k,i)
+            q_L(k,i)=prim_1d(k,i)+0.5d0*tvd_slope(s_min_L,s_max_L,limiter)
+            s_min_R=prim_1d(k,i+1)-prim_1d(k,i)
+            s_max_R=prim_1d(k,i+2)-prim_1d(k,i+1)
+            q_R(k,i)=prim_1d(k,i+1)-0.5d0*tvd_slope(s_min_R,s_max_R,limiter)
           end do
-        end do
-      !$OMP END PARALLEL DO
+        case(REC_WENO3)
+          do k=1,neq
+            q_L(k,i)=weno3_interface(prim_1d(k,i-1:i+1))
+            q_R(k,i)=weno3_interface(prim_1d(k,i+2:i:-1))
+          end do
+        case(REC_MP5)
+          do k=1,neq
+            q_L(k,i)=mp5_interface(prim_1d(k,i-2:i+2))
+            q_R(k,i)=mp5_interface(prim_1d(k,i+3:i-1:-1))
+          end do
+        case(REC_WENO5)
+          do k=1,neq
+            q_L(k,i)=weno5_interface(prim_1d(k,i-2:i+2))
+            q_R(k,i)=weno5_interface(prim_1d(k,i+3:i-1:-1))
+          end do
+        end select
+      end do
     end if
 
-
-    case(REC_WENO3)
-
-    if (use_shock_sensor) then
-      !$OMP PARALLEL DO PRIVATE(k, i, s_min_L, s_max_L, s_min_R, s_max_R, p_max, p_min, p_jump, rho_max, rho_min, rho_jump)
-        do i = lo_face, hi_face
-
-          p_max = max(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-          p_min = min(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-          rho_max = max(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-          rho_min = min(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-
-          if (p_max > 1.0d3 * p_floor) then
-            p_jump = (p_max - p_min) / max(p_min, p_floor)
-          else
-            p_jump = 0.0d0
-          end if
-
-          if (rho_max > 1.0d3 * rho_floor) then
-            rho_jump = (rho_max - rho_min) / max(rho_min, rho_floor)
-          else
-            rho_jump = 0.0d0
-          end if
-
-          do k = 1, neq
-
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 0) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            else if (prim_1d(eq_de, i) <= atm_factor * rho_floor .or. prim_1d(eq_de, i+1) <= atm_factor * rho_floor) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            else if (p_jump >= p_tol_godunov .or. rho_jump >= rho_tol_godunov) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            else if (p_jump >= p_tol_tvd .or. rho_jump >= rho_tol_tvd) then
-              s_min_L = prim_1d(k, i) - prim_1d(k, i-1)
-              s_max_L = prim_1d(k, i+1) - prim_1d(k, i)
-              q_L(k, i) = prim_1d(k, i) + 0.5d0 * tvd_slope(s_min_L, s_max_L, LIM_MC)
-
-              s_min_R = prim_1d(k, i+1) - prim_1d(k, i)
-              s_max_R = prim_1d(k, i+2) - prim_1d(k, i+1)
-              q_R(k, i) = prim_1d(k, i+1) - 0.5d0 * tvd_slope(s_min_R, s_max_R, LIM_MC)
-
-            else
-              q_L(k, i) = weno3_interface(prim_1d(k, i-1 : i+1))
-              q_R(k, i) = weno3_interface(prim_1d(k, i+2 : i : -1))
-            end if
-
-          end do
-        end do
-      !$OMP END PARALLEL DO
-    else
-      !$OMP PARALLEL DO PRIVATE(k, i)
-        do i = lo_face, hi_face
-          do k = 1, neq
-            ! Fronteras Geométricas Estrictas (Ahora incluye protección polar)
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 0) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-            else
-              ! MP5 Puro sin paracaídas (Aplica a WENO3 en este caso)
-              q_L(k, i) = weno3_interface(prim_1d(k, i-1 : i+1))
-              q_R(k, i) = weno3_interface(prim_1d(k, i+2 : i : -1))
-            end if
-          end do
-        end do
-      !$OMP END PARALLEL DO
-    end if
-
-
-    case(REC_MP5)
-
-    if (use_shock_sensor) then
-      !$OMP PARALLEL DO PRIVATE(k, i, s_min_L, s_max_L, s_min_R, s_max_R, p_max, p_min, p_jump, rho_max, rho_min, rho_jump)
-        do i = lo_face, hi_face
-
-          p_max = max(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-          p_min = min(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-
-          rho_max = max(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-          rho_min = min(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-
-          ! Evaluar el salto solo si hay material real
-          if (p_max > 1.0d3 * p_floor) then
-              p_jump = (p_max - p_min) / max(p_min, p_floor)
-          else
-              p_jump = 0.0d0
-          end if
-
-          if (rho_max > 1.0d3 * rho_floor) then
-              rho_jump = (rho_max - rho_min) / max(rho_min, rho_floor)
-          else
-              rho_jump = 0.0d0
-          end if
-
-          do k = 1, neq
-
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 0) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            else if (prim_1d(eq_de, i) <= atm_factor * rho_floor .or. prim_1d(eq_de, i+1) <= atm_factor * rho_floor) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            else if (p_jump >= p_tol_godunov .or. rho_jump >= rho_tol_godunov) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            else if (p_jump >= p_tol_tvd .or. rho_jump >= rho_tol_tvd) then
-              s_min_L = prim_1d(k, i) - prim_1d(k, i-1)
-              s_max_L = prim_1d(k, i+1) - prim_1d(k, i)
-              q_L(k, i) = prim_1d(k, i) + 0.5d0 * tvd_slope(s_min_L, s_max_L, LIM_MC)
-
-              s_min_R = prim_1d(k, i+1) - prim_1d(k, i)
-              s_max_R = prim_1d(k, i+2) - prim_1d(k, i+1)
-              q_R(k, i) = prim_1d(k, i+1) - 0.5d0 * tvd_slope(s_min_R, s_max_R, LIM_MC)
-
-            else if (p_jump >= p_tol_weno .or. rho_jump >= rho_tol_weno .or. &
-                    (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 3) .or. &
-                    (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_Y .and. (i+first_face <= 2 .or. i+first_face >= total_nodes - 2))) then
-              q_L(k, i) = weno3_interface(prim_1d(k, i-1 : i+1))
-              q_R(k, i) = weno3_interface(prim_1d(k, i+2 : i : -1))
-
-            else
-              q_L(k, i) = mp5_interface(prim_1d(k, i-2 : i+2))
-              q_R(k, i) = mp5_interface(prim_1d(k, i+3 : i-1 : -1))
-            end if
-
-          end do
-        end do
-      !$OMP END PARALLEL DO
-    else
-      !$OMP PARALLEL DO PRIVATE(k, i)
-        do i = lo_face, hi_face
-          do k = 1, neq
-            ! Fronteras Geométricas Estrictas
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 0) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-            else
-              ! MP5 Puro sin paracaídas
-              q_L(k, i) = mp5_interface(prim_1d(k, i-2 : i+2))
-              q_R(k, i) = mp5_interface(prim_1d(k, i+3 : i-1 : -1))
-            end if
-          end do
-        end do
-      !$OMP END PARALLEL DO
-    end if
-
-    case(REC_WENO5)
-
-    if (use_shock_sensor) then
-      !$OMP PARALLEL DO PRIVATE(k, i, s_min_L, s_max_L, s_min_R, s_max_R, p_max, p_min, p_jump, rho_max, rho_min, rho_jump)
-        do i = lo_face, hi_face
-
-          p_max = max(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-          p_min = min(prim_1d(eq_pr, i-2), prim_1d(eq_pr, i-1), prim_1d(eq_pr, i), &
-                      prim_1d(eq_pr, i+1), prim_1d(eq_pr, i+2), prim_1d(eq_pr, i+3))
-
-          rho_max = max(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-          rho_min = min(prim_1d(eq_de, i-2), prim_1d(eq_de, i-1), prim_1d(eq_de, i), &
-                        prim_1d(eq_de, i+1), prim_1d(eq_de, i+2), prim_1d(eq_de, i+3))
-
-          ! Evaluar el salto solo si hay material real
-          if (p_max > 1.0d3 * p_floor) then
-              p_jump = (p_max - p_min) / max(p_min, p_floor)
-          else
-              p_jump = 0.0d0
-          end if
-
-          if (rho_max > 1.0d3 * rho_floor) then
-              rho_jump = (rho_max - rho_min) / max(rho_min, rho_floor)
-          else
-              rho_jump = 0.0d0
-          end if
-
-          do k = 1, neq
-
-            ! 1. Frontera Radial Interna Estricta (DIR_X)
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 0) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            ! 2. Atmósfera profunda absoluta
-            else if (prim_1d(eq_de, i) <= atm_factor * rho_floor .or. prim_1d(eq_de, i+1) <= atm_factor * rho_floor) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            ! 3. ESCUDO DE ACANTILADO (El antídoto para el ruido en r=6.5)
-            ! Si la diferencia relativa es astronómica, hay una discontinuidad tipo vacío.
-            ! Forzamos Godunov para matar el overshoot (Fenómeno de Gibbs).
-            else if (p_jump >= p_tol_godunov .or. rho_jump >= rho_tol_godunov) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-
-            ! 4. Choques normales -> TVD MC
-            else if (p_jump >= p_tol_tvd .or. rho_jump >= rho_tol_tvd) then
-              s_min_L = prim_1d(k, i) - prim_1d(k, i-1)
-              s_max_L = prim_1d(k, i+1) - prim_1d(k, i)
-              q_L(k, i) = prim_1d(k, i) + 0.5d0 * tvd_slope(s_min_L, s_max_L, LIM_MC)
-
-              s_min_R = prim_1d(k, i+1) - prim_1d(k, i)
-              s_max_R = prim_1d(k, i+2) - prim_1d(k, i+1)
-              q_R(k, i) = prim_1d(k, i+1) - 0.5d0 * tvd_slope(s_min_R, s_max_R, LIM_MC)
-
-            ! 5. Transición suave -> WENO3
-            else if (p_jump >= p_tol_weno .or. rho_jump >= rho_tol_weno) then
-              q_L(k, i) = weno3_interface(prim_1d(k, i-1 : i+1))
-              q_R(k, i) = weno3_interface(prim_1d(k, i+2 : i : -1))
-
-            ! 6. Disco y zonas suaves -> WENO5
-            else
-              q_L(k, i) = weno5_interface(prim_1d(k, i-2 : i+2))
-              q_R(k, i) = weno5_interface(prim_1d(k, i+3 : i-1 : -1))
-            end if
-
-          end do
-
-        end do
-      !$OMP END PARALLEL DO
-    else
-      !$OMP PARALLEL DO PRIVATE(k, i)
-        do i = lo_face, hi_face
-          do k = 1, neq
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i+first_face <= 0) then
-              q_L(k, i) = prim_1d(k, i)
-              q_R(k, i) = prim_1d(k, i+1)
-            else
-              ! WENO5 Puro sin paracaídas
-              q_L(k, i) = weno5_interface(prim_1d(k, i-2 : i+2))
-              q_R(k, i) = weno5_interface(prim_1d(k, i+3 : i-1 : -1))
-            end if
-          end do
-        end do
-      !$OMP END PARALLEL DO
-    end if
-
-    end select
-
-    ! Observa la política aplicada por el backend CPU antes de sus floors.
-    if (do_numerical_diagnostics) call audit_reconstruction_strip(prim_1d,nodes,sweep_dir, &
-      q_L,q_R,p_tol_tvd,rho_tol_tvd,p_tol_weno,rho_tol_weno,p_tol_godunov,rho_tol_godunov,first_face,total_nodes,lo_face,hi_face)
-
-    ! Escudo de positividad absoluta
-    !$OMP PARALLEL DO PRIVATE(i)
+    ! Record floor events on the raw interface states.
     do i = lo_face, hi_face
+      if (do_numerical_diagnostics) then
+        if (q_L(eq_de,i)<rho_floor) counts(6)=counts(6)+1_int64
+        if (q_R(eq_de,i)<rho_floor) counts(6)=counts(6)+1_int64
+        if (q_L(eq_pr,i)<p_floor) counts(7)=counts(7)+1_int64
+        if (q_R(eq_pr,i)<p_floor) counts(7)=counts(7)+1_int64
+      end if
       q_L(eq_de, i) = max(q_L(eq_de, i), rho_floor)
       q_R(eq_de, i) = max(q_R(eq_de, i), rho_floor)
       q_L(eq_pr, i) = max(q_L(eq_pr, i), p_floor)
       q_R(eq_pr, i) = max(q_R(eq_pr, i), p_floor)
     end do
-    !$OMP END PARALLEL DO
 
+    if (do_numerical_diagnostics) then
+      do event=1,7
+        call count_numerical_event(event,counts(event))
+      end do
+    end if
   end subroutine reconstruct_1d_core
 
-  subroutine audit_reconstruction_strip(prim,nodes,direction,left,right,pt,rt,pw,rw,pg,rg,face_offset,global_nodes,lo_face,hi_face)
-    integer, intent(in) :: nodes,direction,face_offset,global_nodes,lo_face,hi_face
-    real*8, intent(in) :: prim(neq,-nghost:nodes+nghost),left(neq,0:nodes),right(neq,0:nodes)
-    real*8, intent(in) :: pt,rt,pw,rw,pg,rg
-    integer :: face,method,event
-    integer(int64) :: counts(7)
-    real*8 :: pmin,pmax,rmin,rmax,jp,jr
-    logical :: radial_edge,near_geometry
-    counts=0_int64
-    do face=lo_face,hi_face
-      method=rec_method_id
-      radial_edge=trim(metric_type) /= 'Minkowski' .and. direction == DIR_X .and. face+face_offset <= 0
-      if (method /= REC_GODUNOV .and. use_shock_sensor) then
-        pmin=minval(prim(eq_pr,face-2:face+3))
-        pmax=maxval(prim(eq_pr,face-2:face+3))
-        rmin=minval(prim(eq_de,face-2:face+3))
-        rmax=maxval(prim(eq_de,face-2:face+3))
-        jp=0.0d0
-        jr=0.0d0
-        if (pmax > 1.0d3*p_floor) jp=(pmax-pmin)/max(pmin,p_floor)
-        if (rmax > 1.0d3*rho_floor) jr=(rmax-rmin)/max(rmin,rho_floor)
-        near_geometry=rec_method_id == REC_MP5 .and. trim(metric_type) /= 'Minkowski' .and. &
-          ((direction == DIR_X .and. face+face_offset <= 3) .or. &
-           (direction == DIR_Y .and. (face+face_offset <= 2 .or. face+face_offset >= global_nodes-2)))
-        if (radial_edge .or. min(prim(eq_de,face),prim(eq_de,face+1)) <= shock_sensor_thresholds(7)*rho_floor .or. &
-            jp >= pg .or. jr >= rg) then
-          method=REC_GODUNOV
-        else if (rec_method_id >= REC_WENO3 .and. (jp >= pt .or. jr >= rt)) then
-          method=REC_TVD
-        else if (rec_method_id >= REC_MP5 .and. (jp >= pw .or. jr >= rw .or. near_geometry)) then
-          method=REC_WENO3
-        end if
-      else if (rec_method_id >= REC_WENO3 .and. radial_edge) then
-        method=REC_GODUNOV
-      end if
-      counts(method)=counts(method)+1_int64
-      if (left(eq_de,face) < rho_floor) counts(6)=counts(6)+1_int64
-      if (right(eq_de,face) < rho_floor) counts(6)=counts(6)+1_int64
-      if (left(eq_pr,face) < p_floor) counts(7)=counts(7)+1_int64
-      if (right(eq_pr,face) < p_floor) counts(7)=counts(7)+1_int64
-    end do
-    do event=1,7
-      call count_numerical_event(event,counts(event))
-    end do
-  end subroutine audit_reconstruction_strip
+  pure real*8 function reconstruction_jump(stencil,floor_value) result(jump)
+    real*8, intent(in) :: stencil(6),floor_value
+    real*8 :: maximum,minimum
+    maximum=max(stencil(1),stencil(2),stencil(3),stencil(4),stencil(5),stencil(6))
+    minimum=min(stencil(1),stencil(2),stencil(3),stencil(4),stencil(5),stencil(6))
+    jump=0.0d0
+    if (maximum>1.0d3*floor_value) jump=(maximum-minimum)/max(minimum,floor_value)
+  end function reconstruction_jump
+
 
 end module reconstruction

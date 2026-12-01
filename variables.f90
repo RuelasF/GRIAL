@@ -172,7 +172,7 @@ module variables
     integer(int64) :: numerical_events(NUM_EVENT_COUNT)=0_int64
     real*8 :: numerical_delta_u(neq)=0.0d0
 
-    ! Control reproducible de perturbaciones para toros de Fishbone--Moncrief.
+    ! Control reproducible de perturbaciones para toros de Font--Daigne.
     integer, parameter :: PERT_NONE = 0
     integer, parameter :: PERT_PRESSURE_NOISE = 1
     integer, parameter :: PERT_DENSITY_NOISE = 2
@@ -252,9 +252,14 @@ module variables
     real*8 :: offaxis_density_amplitude = 1.0d0
     real*8 :: offaxis_pressure_amplitude = 1.0d0
 
-    ! Fishbone--Moncrief: radios expresados en unidades de la masa M.
-    real*8 :: fm_inner_radius = 6.25d0
-    real*8 :: fm_pressure_max_radius = 9.25d0
+    ! Font--Daigne (ell=-u_phi/u_t constante): radios en unidades de M.
+    real*8 :: fd_inner_radius = 6.25d0
+    real*8 :: fd_pressure_max_radius = 9.25d0
+    real*8 :: fd_polytropic_constant = 0.0015d0
+
+    ! Fishbone--Moncrief (L=u_phi*u^t constante), independiente del FD.
+    real*8 :: fm_inner_radius = 8.0d0
+    real*8 :: fm_pressure_max_radius = 12.0d0
     real*8 :: fm_polytropic_constant = 0.0015d0
 
     ! ==========================================================
@@ -303,7 +308,7 @@ module variables
     real*8 :: checkpoint_interval = 100.0d0
     real*8 :: next_checkpoint
     logical :: do_restart = .false.
-    character(len=100) :: restart_file = 'FishboneMoncrief_Equatorial_test/checkpoint_weno5_hlle_08800.rst'
+    character(len=100) :: restart_file = 'FontDaigne_Equatorial_test/checkpoint_weno5_hlle_08800.rst'
 
     ! Símbolos de módulo visibles desde rutinas `!$acc routine`. La memoria
     ! real se crea y puebla después de conocer la malla, en accelerator.f90.

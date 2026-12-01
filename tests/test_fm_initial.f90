@@ -5,7 +5,9 @@ program test_fm_initial
   use conditions
   implicit none
 
-  integer :: failures
+  integer :: failures, coordinate_case
+  logical :: rejected
+  real*8 :: reject_L,reject_W
 
   failures = 0
   adb_idx = 4.0d0 / 3.0d0
@@ -15,8 +17,25 @@ program test_fm_initial
   bh_mass = 1.0d0
   use_log_r = .false.
 
-  call check_model('Eddington-Finkelstein', 0.0d0, 6.0d0, 12.0d0, 0.015d0, failures)
-  call check_model('Kerr-Schild', 0.9d0, 6.25d0, 9.25d0, 0.0015d0, failures)
+  do coordinate_case=0,1
+    use_log_r=coordinate_case==1
+    bh_mass=1.0d0
+    call check_model('Eddington-Finkelstein',0.0d0,8.0d0,12.0d0,0.0015d0,failures)
+    call check_model('Kerr-Schild',0.9d0,6.25d0,9.25d0,0.0015d0,failures)
+    bh_mass=2.0d0
+    call check_model('Kerr-Schild',1.8d0,16.0d0,24.0d0,0.0015d0,failures)
+  end do
+  bh_mass=1.0d0;a_spin=0.0d0;use_log_r=.false.
+  metric_type='Eddington-Finkelstein';geom_type='Spherical'
+  call set_metric_type()
+  call prepare_fishbone_moncrief(6.25d0,9.25d0,reject_L,reject_W,rejected)
+  call assert_true('FM rejects current FD radii for a=0',.not.rejected,failures)
+  call prepare_fishbone_moncrief(6.25d0,12.0d0,reject_L,reject_W,rejected)
+  call assert_true('FM rejects wrong pressure slope despite positive central enthalpy',.not.rejected,failures)
+  call prepare_fishbone_moncrief(2.0d0,12.0d0,reject_L,reject_W,rejected)
+  call assert_true('FM rejects edge on horizon',.not.rejected,failures)
+  call prepare_fishbone_moncrief(12.0d0,8.0d0,reject_L,reject_W,rejected)
+  call assert_true('FM rejects reversed radii',.not.rejected,failures)
 
   if (failures /= 0) then
     write(*,'(A,I0)') 'FISHBONE-MONCRIEF TESTS FAILED: ', failures
@@ -33,7 +52,7 @@ contains
     real*8 :: l_ang, W_in, alpha, beta(3), g(3,3)
     real*8 :: state_center(neq), state_left(neq), state_right(neq)
     real*8 :: state_north(neq), state_south(neq), state_atmosphere(neq)
-    real*8 :: radial_offset
+    real*8 :: radial_offset,metric_radius,expected_L,expected_W,expected_Omega,expected_h,actual_h
     logical :: ok, inside
 
     metric_type = metric_name
@@ -48,10 +67,25 @@ contains
     call assert_true(trim(metric_name)//' preparation', ok, failures)
     if (.not. ok) return
 
-    call calculate_metric(r_center, pi/2.0d0, alpha=alpha, beta=beta, gamma=g)
+    metric_radius=r_center
+    if(use_log_r) metric_radius=log(r_center)
+    call calculate_metric(metric_radius, pi/2.0d0, alpha=alpha, beta=beta, gamma=g)
     call evaluate_fishbone_moncrief_state(r_center, r_in, K_poly, l_ang, W_in, &
                                           alpha, beta, g, state_center, inside)
     call assert_true(trim(metric_name)//' center belongs to torus', inside, failures)
+    ! Independent closed Kerr expressions (SpECTRE analytic FM solution).
+    expected_L=sqrt(bh_mass)*(r_center**1.5d0+a_spin*sqrt(bh_mass)) * &
+      (a_spin**2-2*a_spin*sqrt(bh_mass*r_center)+r_center**2) / &
+      (2*a_spin*sqrt(bh_mass)*r_center**1.5d0+(r_center-3*bh_mass)*r_center**2)
+    call assert_scalar('FM geodesic L',l_ang,expected_L,2.0d-12,failures)
+    call closed_kerr(r_in,l_ang,expected_W,expected_Omega)
+    call assert_scalar('FM inner potential',W_in,expected_W,2.0d-12,failures)
+    call closed_kerr(r_center,l_ang,expected_W,expected_Omega)
+    expected_h=exp(W_in-expected_W)
+    actual_h=1.0d0+g1*state_center(eq_pr)/state_center(eq_de)
+    call assert_scalar('FM closed Kerr enthalpy',actual_h,expected_h,2.0d-12,failures)
+    call assert_scalar('FM closed Kerr Omega',alpha*state_center(eq_vz)-beta(3), &
+      expected_Omega,2.0d-12,failures)
     call assert_true(trim(metric_name)//' center is finite', &
                      all(ieee_is_finite(state_center)), failures)
     call assert_true(trim(metric_name)//' positive thermodynamics', &
@@ -73,10 +107,10 @@ contains
                      state_center(eq_pr) >= state_left(eq_pr) .and. &
                      state_center(eq_pr) >= state_right(eq_pr), failures)
 
-    call evaluate_at_point(r_center, pi/2.0d0-0.2d0, r_in, K_poly, &
+    call evaluate_at_point(r_center, pi/2.0d0-0.05d0, r_in, K_poly, &
                            l_ang, W_in, state_north, inside)
     call assert_true(trim(metric_name)//' north point belongs to torus', inside, failures)
-    call evaluate_at_point(r_center, pi/2.0d0+0.2d0, r_in, K_poly, &
+    call evaluate_at_point(r_center, pi/2.0d0+0.05d0, r_in, K_poly, &
                            l_ang, W_in, state_south, inside)
     call assert_true(trim(metric_name)//' south point belongs to torus', inside, failures)
     call assert_close(trim(metric_name)//' equatorial symmetry', state_north, state_south, &
@@ -95,9 +129,11 @@ contains
     real*8, intent(in) :: radius, theta, r_in, K_poly, l_ang, W_in
     real*8, intent(out) :: state(neq)
     logical, intent(out) :: inside
-    real*8 :: alpha, beta(3), g(3,3)
+    real*8 :: alpha, beta(3), g(3,3), metric_radius
 
-    call calculate_metric(radius, theta, alpha=alpha, beta=beta, gamma=g)
+    metric_radius=radius
+    if(use_log_r) metric_radius=log(radius)
+    call calculate_metric(metric_radius, theta, alpha=alpha, beta=beta, gamma=g)
     call evaluate_fishbone_moncrief_state(radius, r_in, K_poly, l_ang, W_in, &
                                           alpha, beta, g, state, inside)
   end subroutine evaluate_at_point
@@ -159,10 +195,23 @@ contains
     u_con(1:3) = lorentz_factor * (velocity-beta/alpha)
     u_t = g_tt*u_con(0) + dot_product(shift_cov, u_con(1:3))
     u_phi = shift_cov(3)*u_con(0) + dot_product(g(3,:), u_con(1:3))
-    actual = -u_phi/u_t
+    actual = u_phi*u_con(0)
     call assert_scalar(trim(label)//' constant angular momentum', actual, expected, &
                        2.0d-12, failures)
   end subroutine check_specific_angular_momentum
+
+
+  subroutine closed_kerr(radius,L,potential,omega)
+    real*8, intent(in) :: radius,L
+    real*8, intent(out) :: potential,omega
+    real*8 :: sigma,delta,aa,ut_squared
+    sigma=radius**2
+    delta=radius**2-2*bh_mass*radius+a_spin**2
+    aa=(radius**2+a_spin**2)**2-delta*a_spin**2
+    ut_squared=aa/(2*delta*sigma)*(1+sqrt(1+4*L**2*delta*sigma**2/aa**2))
+    omega=sigma*L/(aa*ut_squared)+2*bh_mass*radius*a_spin/aa
+    potential=L*omega-0.5d0*log(ut_squared)
+  end subroutine closed_kerr
 
 
   subroutine assert_true(label, condition, failures)

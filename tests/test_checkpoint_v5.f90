@@ -4,7 +4,7 @@ program test_checkpoint_v5
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
 
-  integer :: failures, unit_file, step_read, i, j, k, component
+  integer :: failures, unit_file, step_read, i, j, k, component, version
   real*8 :: time_read
   real*8, allocatable :: expected_state(:,:,:,:)
   character(len=*), parameter :: test_directory = '/tmp/grhd_checkpoint_v5_test'
@@ -77,7 +77,8 @@ program test_checkpoint_v5
   michel_critical_density = 0.2345d0
   dust_accretion_constant = -0.765d0
   offaxis_radial_center = 12.75d0
-  fm_polytropic_constant = 0.00234d0
+  fd_polytropic_constant = 0.00234d0
+  fm_inner_radius=8.5d0;fm_pressure_max_radius=13.25d0;fm_polytropic_constant=0.00321d0
   shock_sensor_thresholds = [0.80d0,0.40d0,1.50d0,0.90d0,10.0d0,10.0d0,100.0d0]
 
   call save_checkpoint(73, 12.5d0)
@@ -100,7 +101,8 @@ program test_checkpoint_v5
   michel_critical_density = -1.0d0
   dust_accretion_constant = 1.0d0
   offaxis_radial_center = -1.0d0
-  fm_polytropic_constant = -1.0d0
+  fd_polytropic_constant = -1.0d0
+  fm_inner_radius=-1.0d0;fm_pressure_max_radius=-1.0d0;fm_polytropic_constant=-1.0d0
   shock_sensor_thresholds = SENSOR_DEFAULTS
 
   open(newunit=unit_file,file=checkpoint_file,status='old',form='unformatted',action='read')
@@ -127,7 +129,10 @@ program test_checkpoint_v5
   call assert_close('Michel density', michel_critical_density, 0.2345d0, failures)
   call assert_close('Dust constant', dust_accretion_constant, -0.765d0, failures)
   call assert_close('OffAxis center', offaxis_radial_center, 12.75d0, failures)
-  call assert_close('FM parameter', fm_polytropic_constant, 0.00234d0, failures)
+  call assert_close('FD parameter', fd_polytropic_constant, 0.00234d0, failures)
+  call assert_close('FM inner radius',fm_inner_radius,8.5d0,failures)
+  call assert_close('FM pressure maximum',fm_pressure_max_radius,13.25d0,failures)
+  call assert_close('FM polytropic constant',fm_polytropic_constant,0.00321d0,failures)
   call assert_close('sensor B WENO3 pressure', shock_sensor_thresholds(1), 0.80d0, failures)
   call assert_close('sensor B TVD density', shock_sensor_thresholds(4), 0.90d0, failures)
   if (any(up /= expected_state)) then
@@ -135,10 +140,28 @@ program test_checkpoint_v5
     write(*,'(A)') 'FAIL conserved state round trip'
   end if
 
-  ! Sintetizar V5 con su secuencia original de registros: compatible con
+  case_id=13;case_name='FishMoncEqu'
+  call save_checkpoint(73,12.5d0)
+  case_id=-1;case_name='invalid';fm_polytropic_constant=-1.0d0
+  open(newunit=unit_file,file=checkpoint_file,status='old',form='unformatted')
+  call read_checkpoint_metadata(unit_file)
+  call read_checkpoint_state(unit_file,step_read,time_read)
+  close(unit_file)
+  call assert_integer('V7 FM problem id',case_id,13,failures)
+  call assert_close('V7 FM parameter',fm_polytropic_constant,0.00321d0,failures)
+  if(trim(case_name)/='FishMoncEqu'.or.any(up/=expected_state)) error stop 'V7 FM restart changed identity/state'
+
+  ! Sintetizar V5/V6 con su secuencia original de registros: compatible con
   ! estados SoA antiguos y umbrales A implícitos, sin leer un registro de más.
+  do version=5,6
+  case_id=11;case_name='FishMoncSag'
+  shock_sensor_thresholds = [0.80d0,0.40d0,1.50d0,0.90d0,10.0d0,10.0d0,100.0d0]
   open(newunit=unit_file,file=checkpoint_file,status='replace',form='unformatted')
-  write(unit_file) 'GRHDCP_V5   '
+  if(version==5) then
+    write(unit_file) 'GRHDCP_V5   '
+  else
+    write(unit_file) 'GRHDCP_V6   '
+  end if
   write(unit_file) nghost,nx,ny,nz
   write(unit_file) r_min,r_max,y_min,y_max,z_min,z_max
   write(unit_file) bh_mass,adb_idx,a_spin
@@ -152,6 +175,7 @@ program test_checkpoint_v5
   write(unit_file) apply_perturbation,perturbation_applied
   write(unit_file) perturbation_type,perturbation_seed,diagnostic_stride
   write(unit_file) perturbation_time,perturbation_amplitude,perturbation_mode
+  if(version==6) write(unit_file) shock_sensor_thresholds
   write(unit_file) 12.5d0
   write(unit_file) 73
   write(unit_file) expected_state
@@ -160,11 +184,17 @@ program test_checkpoint_v5
   open(newunit=unit_file,file=checkpoint_file,status='old',form='unformatted')
   call read_checkpoint_metadata(unit_file)
   call read_checkpoint_state(unit_file,step_read,time_read)
-  close(unit_file,status='delete')
-  if (any(shock_sensor_thresholds /= SENSOR_DEFAULTS) .or. any(up /= expected_state)) &
-    error stop 'legacy V5 sensor defaults/state mismatch'
+  close(unit_file)
+  if (any(up /= expected_state)) error stop 'legacy FD state mismatch'
+  if(version==5.and.any(shock_sensor_thresholds/=SENSOR_DEFAULTS)) error stop 'V5 sensor defaults mismatch'
+  if(version==6.and.shock_sensor_thresholds(1)/=0.80d0) error stop 'V6 sensor metadata mismatch'
+  if(case_id/=11.or.trim(case_name)/='FontDaigneSag') error stop 'Legacy FM name was not identified as FD'
+  call assert_close('legacy FM defaults independent from FD',fm_inner_radius,8.0d0,failures)
   call assert_close('V5 time',time_read,12.5d0,failures)
   call assert_integer('V5 steps',step_read,73,failures)
+  end do
+  open(newunit=unit_file,file=checkpoint_file,status='old',form='unformatted')
+  close(unit_file,status='delete')
   call execute_command_line('rmdir '//test_directory)
   deallocate(up,expected_state)
 
@@ -172,7 +202,7 @@ program test_checkpoint_v5
     write(*,'(A,I0)') 'CHECKPOINT V5 TESTS FAILED: ', failures
     error stop 1
   end if
-  write(*,'(A)') 'CHECKPOINT V5/V6 TESTS PASSED'
+  write(*,'(A)') 'CHECKPOINT V5/V6/V7 FD/FM TESTS PASSED'
 
 contains
 

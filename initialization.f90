@@ -399,6 +399,8 @@ contains
   subroutine initialize_problem(parameter_file, check_only)
     character(len=*), intent(in) :: parameter_file
     logical, intent(in) :: check_only
+    real*8 :: torus_angular, torus_potential_in
+    logical :: torus_valid
 
     ! 1. CONFIGURACIÓN DEL PROBLEMA (Cada rutina define sus propios parámetros y geometría)
     select case(case_id)
@@ -431,14 +433,23 @@ contains
       call setup_offaxis_blast()
       print *, "9. Off-axis Blast Wave (2D GRHD) selected"
     case(10)
-      call setup_fishbone_moncrief_equatorial()
-      print *, "10. Fishbone-Moncrief Torus (2D Equatorial GRHD) selected"
+      call setup_font_daigne_equatorial()
+      print *, "10. Font-Daigne Torus (2D Equatorial GRHD) selected"
     case(11)
-      call setup_fishbone_moncrief_sagital()
-      print *, "11. Fishbone-Moncrief Torus (2D Sagital GRHD) selected"
+      call setup_font_daigne_sagital()
+      print *, "11. Font-Daigne Torus (2D Sagital GRHD) selected"
     case(12)
+      call setup_font_daigne()
+      print *, "12. Font-Daigne Torus (3D GRHD) selected"
+    case(13)
+      call setup_fishbone_moncrief_equatorial()
+      print *, '13. Fishbone-Moncrief equatorial (L constante) selected'
+    case(14)
+      call setup_fishbone_moncrief_sagittal()
+      print *, '14. Fishbone-Moncrief sagittal (L constante) selected'
+    case(15)
       call setup_fishbone_moncrief()
-      print *, "12. Fishbone-Moncrief Torus (3D GRHD) selected"
+      print *, '15. Fishbone-Moncrief 3D (L constante) selected'
     case default
       print *, "Invalid selection. Exiting."
       stop
@@ -450,6 +461,16 @@ contains
 
     ! 2. ASIGNACIÓN DE MÉTRICA
     call set_metric_type()
+
+    if (case_id>=10 .and. case_id<=12) then
+      call prepare_font_daigne(fd_inner_radius*bh_mass,fd_pressure_max_radius*bh_mass, &
+        torus_angular,torus_potential_in,torus_valid)
+      if (.not.torus_valid) error stop 'FD: incompatible radii/spin; no closed torus with the requested pressure maximum'
+    else if (case_id>=13 .and. case_id<=15) then
+      call prepare_fishbone_moncrief(fm_inner_radius*bh_mass,fm_pressure_max_radius*bh_mass, &
+        torus_angular,torus_potential_in,torus_valid)
+      if (.not.torus_valid) error stop 'FM: incompatible radii/spin; no closed torus with the requested pressure maximum'
+    end if
 
     ! Inicialización de constantes termodinámicas universales
     g1 = adb_idx / (adb_idx - 1.0d0)
@@ -738,8 +759,8 @@ contains
     output_folder = 'OffAxis'
   end subroutine setup_offaxis_blast
 
-  subroutine setup_fishbone_moncrief_equatorial()
-    case_name = 'FishMoncEqu'
+  subroutine setup_font_daigne_equatorial()
+    case_name = 'FontDaigneEqu'
     geom_type = 'Spheroidal'
     metric_type = 'Kerr-Schild'
     use_shock_sensor = .false.
@@ -751,9 +772,9 @@ contains
     adb_idx = 4.0d0 / 3.0d0
     bh_mass = 1.0d0
     a_spin = 0.9d0
-    fm_inner_radius = 6.25d0
-    fm_pressure_max_radius = 9.25d0
-    fm_polytropic_constant = 0.0015d0
+    fd_inner_radius = 6.25d0
+    fd_pressure_max_radius = 9.25d0
+    fd_polytropic_constant = 0.0015d0
 
     ! Caso original Ecuatorial (1D/2D en phi)
     nx = 400 ; r_min = 1.2d0 ; r_max = 40.0d0
@@ -764,12 +785,12 @@ contains
     CFL = 0.4d0
     save_interval = 10.0d0
 
-    output_prefix = 'FM_KS_a0.9d0'
-    output_folder = 'FM_KS_a0.9d0_data'
-  end subroutine setup_fishbone_moncrief_equatorial
+    output_prefix = 'FD_KS_a0.9d0'
+    output_folder = 'FD_KS_a0.9d0_data'
+  end subroutine setup_font_daigne_equatorial
 
-  subroutine setup_fishbone_moncrief_sagital()
-    case_name = 'FishMoncSag'
+  subroutine setup_font_daigne_sagital()
+    case_name = 'FontDaigneSag'
     geom_type = 'Spherical'
     metric_type = 'Eddington-Finkelstein'
     use_shock_sensor = .true.
@@ -779,9 +800,9 @@ contains
 
     adb_idx = 4.0d0 / 3.0d0
     bh_mass = 1.0d0
-    fm_inner_radius = 6.25d0
-    fm_pressure_max_radius = 9.25d0
-    fm_polytropic_constant = 0.0015d0
+    fd_inner_radius = 6.25d0
+    fd_pressure_max_radius = 9.25d0
+    fd_polytropic_constant = 0.0015d0
 
     nx = 400 ; r_min = 2.0d0 ; r_max = 200.0d0
     ny = 200 ; y_min = 0.0d0 ; y_max = pi      ! De Polo a Polo
@@ -791,12 +812,12 @@ contains
     CFL = 0.4d0
     save_interval = 1.0d0
 
-    output_prefix = 'FM_Sag'
-    output_folder = 'FishboneMoncrief_Sagital'
-  end subroutine setup_fishbone_moncrief_sagital
+    output_prefix = 'FD_Sag'
+    output_folder = 'FontDaigne_Sagital'
+  end subroutine setup_font_daigne_sagital
 
-  subroutine setup_fishbone_moncrief()
-    case_name = 'FishMonc3D'
+  subroutine setup_font_daigne()
+    case_name = 'FontDaigne3D'
     geom_type = 'Spherical'
     metric_type = 'Eddington-Finkelstein'
     use_shock_sensor = .true.
@@ -807,9 +828,9 @@ contains
 
     adb_idx = 4.0d0 / 3.0d0
     bh_mass = 1.0d0
-    fm_inner_radius = 6.0d0
-    fm_pressure_max_radius = 12.0d0
-    fm_polytropic_constant = 0.015d0
+    fd_inner_radius = 6.0d0
+    fd_pressure_max_radius = 12.0d0
+    fd_polytropic_constant = 0.015d0
 
     nx = 100 ; r_min = 1.0d0 ; r_max = 121.0d0
     ny = 100 ; y_min = 0.0d0 ; y_max = pi
@@ -819,8 +840,30 @@ contains
     CFL = 0.4d0
     save_interval = 1.0d0
 
-    output_prefix = 'FM_3D'
-    output_folder = 'FishboneMoncrief_3D'
+    output_prefix = 'FD_3D'
+    output_folder = 'FontDaigne_3D'
+  end subroutine setup_font_daigne
+
+  subroutine setup_fishbone_moncrief_equatorial()
+    call setup_font_daigne_equatorial()
+    case_name='FishMoncEqu'
+    fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=0.0015d0
+    output_prefix='FM_Equ';output_folder='FishboneMoncrief_Equatorial'
+  end subroutine setup_fishbone_moncrief_equatorial
+
+  subroutine setup_fishbone_moncrief_sagittal()
+    call setup_font_daigne_sagital()
+    case_name='FishMoncSag'
+    fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=0.0015d0
+    output_prefix='FM_Sag';output_folder='FishboneMoncrief_Sagittal'
+  end subroutine setup_fishbone_moncrief_sagittal
+
+  subroutine setup_fishbone_moncrief()
+    call setup_font_daigne()
+    case_name='FishMonc3D'
+    fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=0.0015d0
+    output_prefix='FM_3D';output_folder='FishboneMoncrief_3D'
   end subroutine setup_fishbone_moncrief
+
 
 end module initialization

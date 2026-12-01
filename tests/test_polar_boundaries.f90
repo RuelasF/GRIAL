@@ -13,7 +13,7 @@ program test_polar_boundaries
   nz = 6
   rho_floor = 1.0d-10
   p_floor = 1.0d-13
-  case_name = 'FishMonc3D'
+  case_name = 'FontDaigne3D'
   case_id = 12
 
   allocate(q(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
@@ -27,11 +27,18 @@ program test_polar_boundaries
   call set_boundary_conditions_accelerator(q_acc)
   call assert_state('3D accelerator boundary',q_acc,q,failures)
   call check_three_dimensional_poles(q, failures)
+  case_id=15;case_name='FishMonc3D'
+  call fill_interior(q_acc)
+  call set_boundary_conditions_accelerator(q_acc)
+  call assert_state('FM 3D device boundary matches FD geometry',q_acc,q,failures)
+  call fill_interior(q_acc)
+  call set_boundary_conditions(q_acc)
+  call assert_state('FM 3D CPU boundary matches FD geometry',q_acc,q,failures)
   deallocate(q,q_acc,alpha_c,beta_c)
 
   ny = 4
   nz = 1
-  case_name = 'FishMoncSag'
+  case_name = 'FontDaigneSag'
   case_id = 11
   allocate(q(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
   allocate(q_acc(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
@@ -44,6 +51,13 @@ program test_polar_boundaries
   call set_boundary_conditions_accelerator(q_acc)
   call assert_state('sagittal accelerator boundary',q_acc,q,failures)
   call check_axisymmetric_poles(q, failures)
+  case_id=14;case_name='FishMoncSag'
+  call fill_interior(q_acc)
+  call set_boundary_conditions_accelerator(q_acc)
+  call assert_state('FM sagittal device boundary matches FD geometry',q_acc,q,failures)
+  call fill_interior(q_acc)
+  call set_boundary_conditions(q_acc)
+  call assert_state('FM sagittal CPU boundary matches FD geometry',q_acc,q,failures)
   deallocate(q,q_acc,alpha_c,beta_c)
 
   if (failures /= 0) then

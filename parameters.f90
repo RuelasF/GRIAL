@@ -132,6 +132,10 @@ contains
 
       key = lowercase(trim(adjustl(line(:equals_position - 1))))
       value = trim(adjustl(line(equals_position + 1:)))
+      if (case_id>=10 .and. case_id<=12 .and. index(trim(key),'fm_')==1) then
+        write(*,'(A,A,A)') 'WARNING: legacy FD key ',trim(key),' is renamed fd_*; the model remains FD.'
+        key='fd_'//trim(key(4:))
+      end if
       call register_key(key, seen_keys, seen_count, file_name, line_number)
       if (restart_mode .and. .not. is_restart_control(key)) then
         call parameter_error(file_name, line_number, &
@@ -297,6 +301,12 @@ contains
         call parse_real_value(value, offaxis_density_amplitude, file_name, line_number)
       case('offaxis_pressure_amplitude')
         call parse_real_value(value, offaxis_pressure_amplitude, file_name, line_number)
+      case('fd_inner_radius')
+        call parse_real_value(value, fd_inner_radius, file_name, line_number)
+      case('fd_pressure_max_radius')
+        call parse_real_value(value, fd_pressure_max_radius, file_name, line_number)
+      case('fd_polytropic_constant')
+        call parse_real_value(value, fd_polytropic_constant, file_name, line_number)
       case('fm_inner_radius')
         call parse_real_value(value, fm_inner_radius, file_name, line_number)
       case('fm_pressure_max_radius')
@@ -513,6 +523,7 @@ contains
 
   subroutine validate_initial_parameters(file_name)
     character(len=*), intent(in) :: file_name
+    real*8 :: torus_inner,torus_center,torus_K
     real*8 :: angular_tolerance
 
     angular_tolerance = 128.0d0 * epsilon(pi)
@@ -589,30 +600,34 @@ contains
           offaxis_background_pressure + offaxis_pressure_amplitude <= 0.0d0) then
         call parameter_error(file_name, 0, 'parametros invalidos para offaxis_blast')
       end if
-    case(10:12)
-      if (bh_mass <= 0.0d0 .or. fm_inner_radius <= 0.0d0 .or. &
-          fm_pressure_max_radius <= fm_inner_radius .or. &
-          fm_polytropic_constant <= 0.0d0) then
-        call parameter_error(file_name, 0, 'parametros invalidos para Fishbone-Moncrief')
+    case(10:15)
+      torus_inner=fd_inner_radius;torus_center=fd_pressure_max_radius;torus_K=fd_polytropic_constant
+      if (case_id>=13) then
+        torus_inner=fm_inner_radius;torus_center=fm_pressure_max_radius;torus_K=fm_polytropic_constant
       end if
-      select case(case_id)
+      if (bh_mass <= 0.0d0 .or. torus_inner <= 0.0d0 .or. &
+          torus_center <= torus_inner .or. &
+          torus_K <= 0.0d0) then
+        call parameter_error(file_name, 0, 'parametros invalidos para el toro FD/FM')
+      end if
+      select case(10+mod(case_id-10,3))
       case(10)
         if (ny /= 1 .or. abs(0.5d0*(y_min+y_max)-0.5d0*pi) > angular_tolerance) then
           call parameter_error(file_name, 0, &
-            'fishbone_equatorial requiere ny=1 y la celda polar centrada en theta=pi/2')
+            'FD/FM equatorial requiere ny=1 y la celda polar centrada en theta=pi/2')
         end if
       case(11)
         if (ny <= 1 .or. nz /= 1 .or. abs(y_min) > angular_tolerance .or. &
             abs(y_max-pi) > angular_tolerance) then
           call parameter_error(file_name, 0, &
-            'fishbone_sagittal requiere ny>1, nz=1 y theta=[0,1] en unidades de pi')
+            'FD/FM sagittal requiere ny>1, nz=1 y theta=[0,1] en unidades de pi')
         end if
       case(12)
         if (ny <= 1 .or. nz <= 1 .or. mod(nz,2) /= 0 .or. &
             abs(y_min) > angular_tolerance .or. abs(y_max-pi) > angular_tolerance .or. &
             abs((z_max-z_min)-2.0d0*pi) > angular_tolerance) then
           call parameter_error(file_name, 0, &
-            'fishbone_3d requiere ny,nz>1, nz par, theta=[0,1] y longitud phi=2 [pi]')
+            'FD/FM 3d requiere ny,nz>1, nz par, theta=[0,1] y longitud phi=2 [pi]')
         end if
       end select
     case default
@@ -649,8 +664,10 @@ contains
       ieee_is_finite(offaxis_width), ieee_is_finite(offaxis_background_density), &
       ieee_is_finite(offaxis_background_pressure), &
       ieee_is_finite(offaxis_density_amplitude), &
-      ieee_is_finite(offaxis_pressure_amplitude), ieee_is_finite(fm_inner_radius), &
-      ieee_is_finite(fm_pressure_max_radius), ieee_is_finite(fm_polytropic_constant)])
+      ieee_is_finite(offaxis_pressure_amplitude), ieee_is_finite(fd_inner_radius), &
+      ieee_is_finite(fd_pressure_max_radius), ieee_is_finite(fd_polytropic_constant), &
+      ieee_is_finite(fm_inner_radius), ieee_is_finite(fm_pressure_max_radius), &
+      ieee_is_finite(fm_polytropic_constant)])
   end function initial_parameters_are_finite
 
 
@@ -717,6 +734,9 @@ contains
         offaxis_background_density, offaxis_background_pressure, &
         offaxis_density_amplitude, offaxis_pressure_amplitude
     case(10:12)
+      write(*,'(A,3(ES12.4,1X))') 'IC FD: r_in[M] r_pmax[M] K: ', &
+        fd_inner_radius, fd_pressure_max_radius, fd_polytropic_constant
+    case(13:15)
       write(*,'(A,3(ES12.4,1X))') 'IC FM: r_in[M] r_pmax[M] K: ', &
         fm_inner_radius, fm_pressure_max_radius, fm_polytropic_constant
     end select
@@ -782,7 +802,7 @@ contains
       index(normalized, 'michel_') == 1 .or. &
       index(normalized, 'dust_') == 1 .or. &
       index(normalized, 'offaxis_') == 1 .or. &
-      index(normalized, 'fm_') == 1
+      index(normalized, 'fd_') == 1 .or. index(normalized, 'fm_') == 1
   end function is_initial_condition_key
 
 
@@ -810,6 +830,8 @@ contains
     case(9)
       initial_parameter_applies = index(trim(key), 'offaxis_') == 1
     case(10:12)
+      initial_parameter_applies = index(trim(key), 'fd_') == 1
+    case(13:15)
       initial_parameter_applies = index(trim(key), 'fm_') == 1
     case default
       initial_parameter_applies = .false.
@@ -945,12 +967,27 @@ contains
       value = 8
     case('offaxis_blast', 'off_axis_blast')
       value = 9
+    case('font_daigne_equatorial', 'fd_equatorial')
+      value = 10
+    case('font_daigne_sagittal', 'font_daigne_sagital', 'fd_sagittal')
+      value = 11
+    case('font_daigne_3d', 'fd_3d')
+      value = 12
+    case('fm_equatorial')
+      value = 13
+    case('fm_sagittal', 'fm_sagital')
+      value = 14
+    case('fm_3d')
+      value = 15
     case('fishbone_equatorial', 'fishbone_moncrief_equatorial')
       value = 10
+      write(*,'(A)') 'WARNING: legacy fishbone_* selects FD; use fd_equatorial or explicit fm_equatorial.'
     case('fishbone_sagittal', 'fishbone_sagital', 'fishbone_moncrief_sagittal')
       value = 11
+      write(*,'(A)') 'WARNING: legacy fishbone_* selects FD; use fd_sagittal or explicit fm_sagittal.'
     case('fishbone_3d', 'fishbone_moncrief_3d')
       value = 12
+      write(*,'(A)') 'WARNING: legacy fishbone_* selects FD; use fd_3d or explicit fm_3d.'
     case default
       call parameter_error(file_name, line_number, 'problema desconocido: '//trim(text))
     end select
@@ -1095,9 +1132,12 @@ contains
     case(7);  label = 'Michel accretion'
     case(8);  label = 'Dust accretion'
     case(9);  label = 'Off-axis blast'
-    case(10); label = 'Fishbone-Moncrief equatorial'
-    case(11); label = 'Fishbone-Moncrief sagittal'
-    case(12); label = 'Fishbone-Moncrief 3D'
+    case(10); label = 'Font-Daigne equatorial'
+    case(11); label = 'Font-Daigne sagittal'
+    case(12); label = 'Font-Daigne 3D'
+    case(13); label = 'Fishbone-Moncrief equatorial'
+    case(14); label = 'Fishbone-Moncrief sagittal'
+    case(15); label = 'Fishbone-Moncrief 3D'
     case default; label = 'unknown'
     end select
   end function problem_label

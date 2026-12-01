@@ -21,6 +21,9 @@ grhd2: $(TARGET)
 TEST_HLLC_TARGET = tests/test_hllc_fluxes
 TEST_GW_GEOMETRY_TARGET = tests/test_gw_geometry
 TEST_GW_STRESS_TARGET = tests/test_gw_stress
+TEST_PPI_GW_TARGET = tests/test_ppi_gw_diagnostics
+TEST_FD_TARGET = tests/test_fd_initial
+TEST_TORUS_PARAMETERS_TARGET = tests/test_torus_parameters
 TEST_FM_TARGET = tests/test_fm_initial
 TEST_POLAR_TARGET = tests/test_polar_boundaries
 TEST_CFL_TARGET = tests/test_multidimensional_cfl
@@ -36,8 +39,10 @@ TEST_SENSOR_BOUNDARY_TARGET = tests/test_sensor_boundaries
 TEST_SENSOR_SYMMETRY_TARGET = tests/test_sensor_symmetry
 TEST_KHI_DIAGNOSTICS_TARGET = tests/test_khi_diagnostics
 TEST_MICHEL_INITIAL_TARGET = tests/test_michel_initial
+TEST_PRIMITIVE_RECOVERY_TARGET = tests/test_primitive_recovery
+TEST_SRHD_CONSERVATION_TARGET = tests/test_srhd_conservation
 
-.PHONY: server-broadwell openacc-p100 openacc-rtx4070 benchmark-jet-p100 test test-hllc test-gw test-gw-geometry test-gw-stress test-fm test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-acc-reconstruction test-acc-rhs clean
+.PHONY: server-broadwell openacc-p100 openacc-rtx4070 benchmark-jet-p100 test test-hllc test-gw test-gw-geometry test-gw-stress test-fd test-fm test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-acc-reconstruction test-acc-rhs clean
 
 # Ejecutable transferible para Intel Xeon E5 v4 (Broadwell-EP).
 server-broadwell:
@@ -78,7 +83,17 @@ OBJS = variables.o \
 $(TARGET): $(OBJS)
 	$(FC) $(FFLAGS) -o $(TARGET) $(OBJS)
 
-test: test-hllc test-gw test-fm test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-acc-reconstruction test-acc-rhs test-numerical-diagnostics test-spatial-order test-sensor-boundaries test-sensor-symmetry test-khi-diagnostics test-michel-initial
+test: test-hllc test-gw test-fd test-fm test-torus-parameters test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-acc-reconstruction test-acc-rhs test-numerical-diagnostics test-spatial-order test-sensor-boundaries test-sensor-symmetry test-khi-diagnostics test-michel-initial test-primitive-recovery test-srhd-conservation
+
+.PHONY: test-srhd-conservation
+test-srhd-conservation: variables.o parameters.o metrics.o conditions.o equations.o fluxes.o reconstruction.o evolution.o initialization.o tests/test_srhd_conservation.f90
+	$(FC) $(FFLAGS) -o $(TEST_SRHD_CONSERVATION_TARGET) tests/test_srhd_conservation.f90 variables.o parameters.o metrics.o conditions.o equations.o fluxes.o reconstruction.o evolution.o initialization.o
+	OMP_NUM_THREADS=1 ./$(TEST_SRHD_CONSERVATION_TARGET)
+
+.PHONY: test-primitive-recovery
+test-primitive-recovery: variables.o metrics.o equations.o tests/test_primitive_recovery.f90
+	$(FC) $(FFLAGS) -o $(TEST_PRIMITIVE_RECOVERY_TARGET) tests/test_primitive_recovery.f90 variables.o metrics.o equations.o
+	OMP_NUM_THREADS=1 ./$(TEST_PRIMITIVE_RECOVERY_TARGET)
 
 .PHONY: test-sensor-symmetry
 test-sensor-symmetry: variables.o reconstruction.o tests/test_sensor_symmetry.f90
@@ -122,7 +137,25 @@ test-gw-stress: variables.o metrics.o conditions.o output.o tests/test_gw_stress
 	$(FC) $(FFLAGS) -o $(TEST_GW_STRESS_TARGET) tests/test_gw_stress.f90 variables.o metrics.o conditions.o output.o
 	./$(TEST_GW_STRESS_TARGET)
 
-test-gw: test-gw-geometry test-gw-stress
+test-gw: test-gw-geometry test-gw-stress test-ppi-gw
+
+.PHONY: test-ppi-gw
+test-ppi-gw: variables.o metrics.o conditions.o equations.o output.o tests/test_ppi_gw_diagnostics.f90
+	$(FC) $(FFLAGS) -o $(TEST_PPI_GW_TARGET) tests/test_ppi_gw_diagnostics.f90 variables.o metrics.o conditions.o equations.o output.o
+	@fixture_dir=$$(mktemp -d /tmp/grial_ppi_gw_XXXXXX); OMP_NUM_THREADS=1 ./$(TEST_PPI_GW_TARGET) "$$fixture_dir"
+
+test-fd: variables.o metrics.o conditions.o tests/test_fd_initial.f90
+	$(FC) $(FFLAGS) -o $(TEST_FD_TARGET) tests/test_fd_initial.f90 variables.o metrics.o conditions.o
+	./$(TEST_FD_TARGET)
+
+.PHONY: torus-profiles
+torus-profiles: variables.o metrics.o conditions.o analysis/torus_initial_profiles.f90
+	$(FC) $(FFLAGS) -o analysis/torus_initial_profiles analysis/torus_initial_profiles.f90 variables.o metrics.o conditions.o
+
+.PHONY: test-torus-parameters
+test-torus-parameters: variables.o parameters.o tests/test_torus_parameters.f90
+	$(FC) $(FFLAGS) -o $(TEST_TORUS_PARAMETERS_TARGET) tests/test_torus_parameters.f90 variables.o parameters.o
+	./$(TEST_TORUS_PARAMETERS_TARGET)
 
 test-fm: variables.o metrics.o conditions.o tests/test_fm_initial.f90
 	$(FC) $(FFLAGS) -o $(TEST_FM_TARGET) tests/test_fm_initial.f90 variables.o metrics.o conditions.o
@@ -180,4 +213,6 @@ grial.o: variables.o parameters.o metrics.o initialization.o conditions.o equati
 
 # Limpiar archivos compilados (comando: make clean)
 clean:
-	rm -f *.o *.mod $(TARGET) grhd2 $(TEST_HLLC_TARGET) $(TEST_GW_GEOMETRY_TARGET) $(TEST_GW_STRESS_TARGET) $(TEST_FM_TARGET) $(TEST_POLAR_TARGET) $(TEST_CFL_TARGET) $(TEST_MINKOWSKI_SPHERICAL_TARGET) $(TEST_CASE_CORRECTIONS_TARGET) $(TEST_CHECKPOINT_TARGET) $(TEST_OUTPUT_TARGET) $(TEST_ACC_RECON_TARGET) $(TEST_ACC_RHS_TARGET) $(TEST_NUMERICAL_TARGET) $(TEST_SPATIAL_TARGET) $(TEST_SENSOR_BOUNDARY_TARGET) $(TEST_SENSOR_SYMMETRY_TARGET) $(TEST_KHI_DIAGNOSTICS_TARGET) $(TEST_MICHEL_INITIAL_TARGET)
+	rm -f $(TEST_PPI_GW_TARGET)
+	rm -f analysis/torus_initial_profiles
+	rm -f *.o *.mod $(TARGET) grhd2 $(TEST_HLLC_TARGET) $(TEST_GW_GEOMETRY_TARGET) $(TEST_GW_STRESS_TARGET) $(TEST_FD_TARGET) $(TEST_FM_TARGET) $(TEST_TORUS_PARAMETERS_TARGET) $(TEST_POLAR_TARGET) $(TEST_CFL_TARGET) $(TEST_MINKOWSKI_SPHERICAL_TARGET) $(TEST_CASE_CORRECTIONS_TARGET) $(TEST_CHECKPOINT_TARGET) $(TEST_OUTPUT_TARGET) $(TEST_ACC_RECON_TARGET) $(TEST_ACC_RHS_TARGET) $(TEST_NUMERICAL_TARGET) $(TEST_SPATIAL_TARGET) $(TEST_SENSOR_BOUNDARY_TARGET) $(TEST_SENSOR_SYMMETRY_TARGET) $(TEST_KHI_DIAGNOSTICS_TARGET) $(TEST_MICHEL_INITIAL_TARGET) $(TEST_PRIMITIVE_RECOVERY_TARGET) $(TEST_SRHD_CONSERVATION_TARGET)

@@ -153,13 +153,14 @@ contains
 
     ! --- ESCUDO DE CAUSALIDAD (LIMÍTE DEL CONO DE LUZ) ---
     E_tot = cons_state(eq_pr) + cons_state(eq_de)
-    S_sq_max = max(0.0d0, E_tot**2 - cons_state(eq_de)**2) * v_max
+    ! E >= sqrt(D^2+S^2) is the admissibility bound, not a velocity cap.
+    S_sq_max = max(0.0d0, (E_tot-cons_state(eq_de))*(E_tot+cons_state(eq_de)))
 
     if (S_sq > S_sq_max .and. S_sq > 1.0d-20) then
 #ifndef USE_OPENACC
       call count_numerical_event(NUM_C2P_MOMENTUM)
 #endif
-      scale_factor = sqrt(S_sq_max / S_sq)
+      scale_factor = sqrt(v_max * S_sq_max / S_sq)
       cons_state(eq_vx) = cons_state(eq_vx) * scale_factor
       cons_state(eq_vy) = cons_state(eq_vy) * scale_factor
       cons_state(eq_vz) = cons_state(eq_vz) * scale_factor
@@ -207,7 +208,8 @@ contains
     end if
 
     prim_state(eq_de) = cons_state(eq_de) / (W * sqg)
-    prim_state(eq_pr) = (V - cons_state(eq_pr) - cons_state(eq_de)) / sqg
+    ! Avoid subtracting two O(rho*W^2) quantities to recover small pressure.
+    prim_state(eq_pr) = (cons_state(eq_pr)-cons_state(eq_de)*(W-1.0d0)) / ((g1*W**2-1.0d0)*sqg)
 
     ! EXTRACCIÓN DE VELOCIDAD CONTRAVARIANTE (Sana y libre de desincronización)
     ! v^i = (gamma^ij * S_j) / V. Utilizamos siempre el cons_state final.
@@ -266,7 +268,7 @@ contains
     real*8, intent(in)  :: W, cons_state(:)
     integer, intent(in) :: i, j, k
     real*8, intent(out) :: residual, d_residual
-    real*8 :: V, dV, Q_sq, ginv(3,3)
+    real*8 :: V, dV, Q_sq, ginv(3,3), state_scale
     integer :: ii, jj
 
     ! Se lee la métrica inversa localmente desde la caché
@@ -282,7 +284,11 @@ contains
       end do
     end do
 
-    residual   = V**2 * (1.0d0 - 1.0d0/W**2) - Q_sq
+    ! Dimensionless residual keeps root tolerances independent of density units.
+    state_scale=max(abs(cons_state(eq_pr)+cons_state(eq_de)),cons_state(eq_de),tiny(1.0d0))
+    V=V/state_scale
+    dV=dV/state_scale
+    residual   = V**2 * (1.0d0 - 1.0d0/W**2) - Q_sq/state_scale**2
     d_residual = 2.0d0 * V * (dV * (W**3 - W) + V) / (W**3)
   end subroutine eval_residual
 
@@ -293,7 +299,8 @@ contains
     real*8, intent(in) :: cons_state(:)
     integer, intent(in) :: i, j, k
     real*8, intent(in), optional :: x1_in, x2_in
-    real*8 :: x1, x2, x_acc = 1.0d-10
+    real*8 :: x1, x2
+    real*8, parameter :: x_acc = 1.0d-12
     real*8 :: root
     integer, parameter :: MAX_ITER = 100
     integer :: iter_j, ii, jj
@@ -387,12 +394,13 @@ contains
     implicit none
     real*8, intent(in) :: cons_state(:)
     integer, intent(in) :: i, j, k
-    real*8 :: x1 = 1.0d0, x2, x_acc = 1.0d-8
+    real*8 :: x2
+    real*8, parameter :: x1 = 1.0d0, x_acc = 1.0d-12
     real*8 :: root
     integer, parameter :: MAX_ITER = 100
-    real*8, parameter :: EPS = 3.0d-8
+    real*8, parameter :: EPS = epsilon(1.0d0)
     integer :: iter, ii, jj
-    real*8 :: a, b, c, d = 0.0d0, e = 0.0d0, fa, fb, fc, o, q, r, y1, tol1, xm, df
+    real*8 :: a, b, c, d, e, fa, fb, fc, o, q, r, y1, tol1, xm, df
 
     ! Variables para la cota dinámica superior
     real*8 :: S_sq_local, W_max_guess, ginv_local(3,3)
@@ -418,6 +426,7 @@ contains
     end if
 
     a = x1; b = x2; c = b; fc = fb
+    d = 0.0d0; e = 0.0d0
 
     do iter = 1, MAX_ITER
       if (sign(1.0d0, fb) * sign(1.0d0, fc) > 0.0d0) then

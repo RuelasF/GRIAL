@@ -34,7 +34,6 @@ contains
   end subroutine init_wavespeed_solver
 
   subroutine calc_wavespeeds(prim_state, sweep_dir, alpha, beta, g, sqg, wave_min, wave_max)
-    !$acc routine seq
     real*8, intent(in)  :: prim_state(:)
     integer, intent(in) :: sweep_dir
     real*8, intent(in)  :: alpha, beta(3), g(3,3), sqg
@@ -52,7 +51,6 @@ contains
   ! SOLUCIONADORES DE RIEMANN
   ! ====================================================================
   subroutine resolve_riemann_problem(q_L, q_R, sweep_dir, alpha, beta, g, sqg, flux_out)
-    !$acc routine seq
     real*8, intent(in)  :: q_L(:), q_R(:)
     integer, intent(in) :: sweep_dir
     real*8, intent(in)  :: alpha, beta(3), g(3,3), sqg
@@ -64,8 +62,7 @@ contains
     case(RS_HLLC)
       call calc_hllc_fluxes(q_L, q_R, sweep_dir, alpha, beta, g, sqg, flux_out)
     case(RS_HLLD)
-      ! HLLD aún no es una opción válida en parameters.f90. Mantener aquí
-      ! una ruta algebraica evita I/O/STOP no permitidos dentro de un kernel GPU.
+      ! HLLD está reservado. Se conserva el flujo HLLE de respaldo.
       call calc_hlle_fluxes(q_L, q_R, sweep_dir, alpha, beta, g, sqg, flux_out)
     case default
       call calc_hlle_fluxes(q_L, q_R, sweep_dir, alpha, beta, g, sqg, flux_out)
@@ -75,7 +72,6 @@ contains
 
   ! Subrutina auxiliar para convertir Q -> U usando estrictamente la métrica de la interfaz
   subroutine prim_to_cons_face(prim_state, cons_state, g, sqg)
-    !$acc routine seq
     implicit none
     real*8, intent(in)  :: prim_state(:), g(3,3), sqg
     real*8, intent(out) :: cons_state(:)
@@ -125,7 +121,6 @@ contains
 
 
   subroutine calc_hlle_fluxes(q_L, q_R, sweep_dir, alpha, beta, g, sqg, flux_out)
-    !$acc routine seq
     real*8, intent(in)  :: q_L(:), q_R(:)
     integer, intent(in) :: sweep_dir
     real*8, intent(in)  :: alpha, beta(3), g(3,3), sqg
@@ -175,7 +170,6 @@ contains
   ! ====================================================================
 
   subroutine calc_hllc_fluxes(q_L, q_R, sweep_dir, alpha, beta, g, sqg, flux_out)
-    !$acc routine seq
     real*8, intent(in)  :: q_L(:), q_R(:)
     integer, intent(in) :: sweep_dir
     real*8, intent(in)  :: alpha, beta(3), g(3,3), sqg
@@ -196,9 +190,7 @@ contains
     real*8 :: pressure_tolerance, state_scale
     logical :: ok, root_is_valid, quadratic_case
 
-#ifndef USE_OPENACC
     call count_numerical_event(NUM_HLLC_CALLS)
-#endif
 
     if (sweep_dir < DIR_X .or. sweep_dir > DIR_Z .or. alpha <= 0.0d0 .or. &
         sqg <= 0.0d0 .or. .not. ieee_is_finite(alpha) .or. &
@@ -405,13 +397,10 @@ contains
   end subroutine calc_hllc_fluxes
 
   subroutine hllc_fallback_flux(q_L,q_R,sweep_dir,alpha,beta,g,sqg,flux_out)
-    !$acc routine seq
     real*8, intent(in) :: q_L(:),q_R(:),alpha,beta(3),g(3,3),sqg
     integer, intent(in) :: sweep_dir
     real*8, intent(out) :: flux_out(:)
-#ifndef USE_OPENACC
     call count_numerical_event(NUM_HLLC_FALLBACK)
-#endif
     call calc_hlle_fluxes(q_L,q_R,sweep_dir,alpha,beta,g,sqg,flux_out)
   end subroutine hllc_fallback_flux
 
@@ -419,7 +408,6 @@ contains
   ! La primera direccion es normal a la superficie coordenada x^d=cte:
   !   e_(1)^i = gamma^(id) / sqrt(gamma^dd).
   subroutine build_face_orthonormal_frame(g, sweep_dir, frame, coframe, gamma_up_dd, ok)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: g(3,3)
     integer, intent(in) :: sweep_dir
@@ -494,7 +482,6 @@ contains
 
 
   real*8 function metric_dot(vector_a, vector_b, g)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: vector_a(3), vector_b(3), g(3,3)
     integer :: i, j
@@ -509,7 +496,6 @@ contains
 
 
   subroutine primitives_to_local_frame(prim_coordinate, coframe, prim_local)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: prim_coordinate(:), coframe(3,3)
     real*8, intent(out) :: prim_local(:)
@@ -529,7 +515,6 @@ contains
   ! Variables conservativas, flujo normal y velocidades extremas SRHD en
   ! una base ortonormal. El orden permanece (D,tau,S_n,S_t1,S_t2).
   subroutine calc_srhd_local_state(prim_local, cons_state, flux_state, wave_min, wave_max, ok)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: prim_local(:)
     real*8, intent(out) :: cons_state(:), flux_state(:), wave_min, wave_max
@@ -592,7 +577,6 @@ contains
 
 
   logical function conservative_state_is_admissible(cons_state)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: cons_state(:)
     real*8 :: total_energy, momentum_sq, admissibility_scale
@@ -619,7 +603,6 @@ contains
   ! al flujo de las variables de Valencia en la base coordenada.
   subroutine local_flux_to_coordinate(cons_local, flux_local, face_speed, alpha, sqg, &
                                       gamma_up_dd, coframe, flux_coordinate, ok)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: cons_local(:), flux_local(:), face_speed
     real*8, intent(in) :: alpha, sqg, gamma_up_dd, coframe(3,3)
@@ -692,7 +675,6 @@ contains
 
   ! Opción A: Relatividad Especial Pura (SRHD) - Minkowski
   subroutine calc_wavespeeds_srhd(prim_state, sweep_dir, alpha, beta, g, sqg, wave_min, wave_max)
-    !$acc routine seq
     implicit none
     real*8, intent(in)  :: prim_state(:)
     integer, intent(in) :: sweep_dir
@@ -748,7 +730,6 @@ contains
 
   ! Opción B: Relatividad General (GRHD) - Curvo
   subroutine calc_wavespeeds_grhd(prim_state, sweep_dir, alpha, beta, g, sqg, wave_min, wave_max)
-    !$acc routine seq
     implicit none
     real*8, intent(in)  :: prim_state(:)
     integer, intent(in) :: sweep_dir

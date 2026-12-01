@@ -15,10 +15,6 @@ program test_primitive_recovery
   logical :: passed,report
   character(len=512) :: report_path
 
-  if (accelerator_enabled) then
-    print *, 'PRIMITIVE RECOVERY TESTS SKIPPED: CPU diagnostic counters required'
-    stop
-  end if
   rho_floor=1.0d-10
   p_floor=1.0d-13
   metric_type='Minkowski'

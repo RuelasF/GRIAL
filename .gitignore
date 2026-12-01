@@ -1,0 +1,12 @@
+*.mod
+*.o
+/grial
+/grhd2
+/tests/test_*
+!/tests/*.f90
+/tests/conservation_output/
+*.dat
+*.vtk
+*.rst
+*.log
+/tests/srhd_conservation_test.par

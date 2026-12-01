@@ -1249,7 +1249,6 @@ contains
   ! %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
   subroutine calculate_stress_energy_tensor(prim_state, i, j, k, Tmunu)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: prim_state(:)
     integer, intent(in) :: i, j, k

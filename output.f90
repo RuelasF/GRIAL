@@ -37,7 +37,7 @@ contains
   subroutine initialize_radial_mass_output()
     integer :: unit_file
     character(len=512) :: path
-    do_radial_mass_budget = do_numerical_diagnostics .and. .not. accelerator_enabled .and. &
+    do_radial_mass_budget = do_numerical_diagnostics .and. &
       trim(case_name) == 'MichelA' .and. ny == 1 .and. nz == 1
     if (.not. do_radial_mass_budget) return
     radial_mass_initial = sum(up(:,:,:,eq_de))*dx*dy*dz

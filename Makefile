@@ -31,8 +31,7 @@ TEST_MINKOWSKI_SPHERICAL_TARGET = tests/test_minkowski_spherical
 TEST_CASE_CORRECTIONS_TARGET = tests/test_case_corrections
 TEST_CHECKPOINT_TARGET = tests/test_checkpoint_v5
 TEST_OUTPUT_TARGET = tests/test_output_paths
-TEST_ACC_RECON_TARGET = tests/test_accelerator_reconstruction
-TEST_ACC_RHS_TARGET = tests/test_accelerator_rhs
+TEST_FACE_RECON_TARGET = tests/test_face_reconstruction
 TEST_NUMERICAL_TARGET = tests/test_numerical_diagnostics
 TEST_SPATIAL_TARGET = tests/test_spatial_order
 TEST_SENSOR_BOUNDARY_TARGET = tests/test_sensor_boundaries
@@ -42,28 +41,12 @@ TEST_MICHEL_INITIAL_TARGET = tests/test_michel_initial
 TEST_PRIMITIVE_RECOVERY_TARGET = tests/test_primitive_recovery
 TEST_SRHD_CONSERVATION_TARGET = tests/test_srhd_conservation
 
-.PHONY: server-broadwell openacc-p100 openacc-rtx4070 benchmark-jet-p100 test test-hllc test-gw test-gw-geometry test-gw-stress test-fd test-fm test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-acc-reconstruction test-acc-rhs clean
+.PHONY: server-broadwell test test-hllc test-gw test-gw-geometry test-gw-stress test-fd test-fm test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-face-reconstruction clean
 
 # Ejecutable transferible para Intel Xeon E5 v4 (Broadwell-EP).
 server-broadwell:
 	$(MAKE) clean
 	$(MAKE) ARCH_FLAGS='-march=broadwell -mtune=broadwell' all
-
-# NVIDIA Tesla P100 = Pascal, compute capability 6.0. No se usa -fast ni
-# precisiones mixtas: todos los real*8 permanecen en IEEE FP64.
-openacc-p100:
-	$(MAKE) clean
-	$(MAKE) FC=nvfortran FFLAGS='-O3 -acc=gpu -gpu=cc60,lineinfo -Minfo=accel -Mfree -Mextend -cpp -DUSE_OPENACC' all
-
-# Compilación funcional para Zotz/RTX 4070 (Ada, CC 8.9). Conserva FP64;
-# sirve para validar kernels, pero no representa el rendimiento FP64 de P100.
-openacc-rtx4070:
-	$(MAKE) clean
-	$(MAKE) FC=nvfortran FFLAGS='-O3 -acc=gpu -gpu=cc89,lineinfo -Minfo=accel -Mfree -Mextend -cpp -DUSE_OPENACC' all
-
-# Compila CPU y P100, ejecuta el mismo jet y compara tiempos y campos finales.
-benchmark-jet-p100:
-	bash benchmarks/jet/run_cpu_p100.sh
 
 # Lista de archivos objeto en el orden estricto de dependencias
 OBJS = variables.o \
@@ -76,14 +59,13 @@ OBJS = variables.o \
        fluxes.o \
        reconstruction.o \
        evolution.o \
-       accelerator.o \
        grial.o
 
 # Regla principal para construir el ejecutable
 $(TARGET): $(OBJS)
 	$(FC) $(FFLAGS) -o $(TARGET) $(OBJS)
 
-test: test-hllc test-gw test-fd test-fm test-torus-parameters test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-acc-reconstruction test-acc-rhs test-numerical-diagnostics test-spatial-order test-sensor-boundaries test-sensor-symmetry test-khi-diagnostics test-michel-initial test-primitive-recovery test-srhd-conservation
+test: test-hllc test-gw test-fd test-fm test-torus-parameters test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-face-reconstruction test-numerical-diagnostics test-spatial-order test-sensor-boundaries test-sensor-symmetry test-khi-diagnostics test-michel-initial test-primitive-recovery test-srhd-conservation
 
 .PHONY: test-srhd-conservation
 test-srhd-conservation: variables.o parameters.o metrics.o conditions.o equations.o fluxes.o reconstruction.o evolution.o initialization.o tests/test_srhd_conservation.f90
@@ -185,13 +167,9 @@ test-output: variables.o metrics.o conditions.o output.o tests/test_output_paths
 	$(FC) $(FFLAGS) -o $(TEST_OUTPUT_TARGET) tests/test_output_paths.f90 variables.o metrics.o conditions.o output.o
 	./$(TEST_OUTPUT_TARGET)
 
-test-acc-reconstruction: variables.o reconstruction.o tests/test_accelerator_reconstruction.f90
-	$(FC) $(FFLAGS) -o $(TEST_ACC_RECON_TARGET) tests/test_accelerator_reconstruction.f90 variables.o reconstruction.o
-	./$(TEST_ACC_RECON_TARGET)
-
-test-acc-rhs: variables.o metrics.o equations.o fluxes.o reconstruction.o evolution.o tests/test_accelerator_rhs.f90
-	$(FC) $(FFLAGS) -o $(TEST_ACC_RHS_TARGET) tests/test_accelerator_rhs.f90 variables.o metrics.o equations.o fluxes.o reconstruction.o evolution.o
-	./$(TEST_ACC_RHS_TARGET)
+test-face-reconstruction: variables.o reconstruction.o tests/test_face_reconstruction.f90
+	$(FC) $(FFLAGS) -o $(TEST_FACE_RECON_TARGET) tests/test_face_reconstruction.f90 variables.o reconstruction.o
+	./$(TEST_FACE_RECON_TARGET)
 
 # Regla genérica para compilar archivos .f90 a objetos .o
 %.o: %.f90
@@ -208,11 +186,10 @@ equations.o: variables.o metrics.o
 fluxes.o: variables.o equations.o metrics.o
 reconstruction.o: variables.o
 evolution.o: variables.o reconstruction.o fluxes.o equations.o
-accelerator.o: variables.o
-grial.o: variables.o parameters.o metrics.o initialization.o conditions.o equations.o fluxes.o reconstruction.o evolution.o accelerator.o output.o
+grial.o: variables.o parameters.o metrics.o initialization.o conditions.o equations.o fluxes.o reconstruction.o evolution.o output.o
 
 # Limpiar archivos compilados (comando: make clean)
 clean:
 	rm -f $(TEST_PPI_GW_TARGET)
 	rm -f analysis/torus_initial_profiles
-	rm -f *.o *.mod $(TARGET) grhd2 $(TEST_HLLC_TARGET) $(TEST_GW_GEOMETRY_TARGET) $(TEST_GW_STRESS_TARGET) $(TEST_FD_TARGET) $(TEST_FM_TARGET) $(TEST_TORUS_PARAMETERS_TARGET) $(TEST_POLAR_TARGET) $(TEST_CFL_TARGET) $(TEST_MINKOWSKI_SPHERICAL_TARGET) $(TEST_CASE_CORRECTIONS_TARGET) $(TEST_CHECKPOINT_TARGET) $(TEST_OUTPUT_TARGET) $(TEST_ACC_RECON_TARGET) $(TEST_ACC_RHS_TARGET) $(TEST_NUMERICAL_TARGET) $(TEST_SPATIAL_TARGET) $(TEST_SENSOR_BOUNDARY_TARGET) $(TEST_SENSOR_SYMMETRY_TARGET) $(TEST_KHI_DIAGNOSTICS_TARGET) $(TEST_MICHEL_INITIAL_TARGET) $(TEST_PRIMITIVE_RECOVERY_TARGET) $(TEST_SRHD_CONSERVATION_TARGET)
+	rm -f *.o *.mod $(TARGET) grhd2 $(TEST_HLLC_TARGET) $(TEST_GW_GEOMETRY_TARGET) $(TEST_GW_STRESS_TARGET) $(TEST_FD_TARGET) $(TEST_FM_TARGET) $(TEST_TORUS_PARAMETERS_TARGET) $(TEST_POLAR_TARGET) $(TEST_CFL_TARGET) $(TEST_MINKOWSKI_SPHERICAL_TARGET) $(TEST_CASE_CORRECTIONS_TARGET) $(TEST_CHECKPOINT_TARGET) $(TEST_OUTPUT_TARGET) $(TEST_FACE_RECON_TARGET) $(TEST_NUMERICAL_TARGET) $(TEST_SPATIAL_TARGET) $(TEST_SENSOR_BOUNDARY_TARGET) $(TEST_SENSOR_SYMMETRY_TARGET) $(TEST_KHI_DIAGNOSTICS_TARGET) $(TEST_MICHEL_INITIAL_TARGET) $(TEST_PRIMITIVE_RECOVERY_TARGET) $(TEST_SRHD_CONSERVATION_TARGET)

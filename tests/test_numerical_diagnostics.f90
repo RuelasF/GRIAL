@@ -9,10 +9,6 @@ program test_numerical_diagnostics
   real*8 :: line(neq,-3:nodes+3),left(neq,0:nodes),right(neq,0:nodes)
   real*8 :: conservative(neq),before(neq),primitive(neq),g(3,3),beta(3),flux(neq)
 
-  if (accelerator_enabled) then
-    print *, 'NUMERICAL DIAGNOSTICS TESTS SKIPPED: CPU counters only'
-    stop
-  end if
 
   nghost=3
   nx=nodes

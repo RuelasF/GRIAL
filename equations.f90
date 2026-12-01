@@ -28,7 +28,6 @@ contains
   ! tau = (rho * h * W^2 - p - rho * W) * sqrt(gamma)
 
   subroutine prim_to_cons(prim_state, cons_state, i, j, k)
-    !$acc routine seq
     implicit none
     real*8, intent(in)  :: prim_state(:)
     integer, intent(in) :: i, j, k
@@ -57,9 +56,7 @@ contains
 
     ! --- ESCUDO DE CAUSALIDAD NUMÉRICA ---
     if (v_sq >= v_max) then
-#ifndef USE_OPENACC
       call count_numerical_event(NUM_P2C_VELOCITY_CAP)
-#endif
       v(1) = v(1) * sqrt(v_max / v_sq)
       v(2) = v(2) * sqrt(v_max / v_sq)
       v(3) = v(3) * sqrt(v_max / v_sq)
@@ -96,7 +93,6 @@ contains
   ! TRANSFORMACIONES INVERSAS (Conservativas -> Primitivas)
   ! ===================================================================================
   subroutine cons_to_prim(cons_state, prim_state, i, j, k)
-    !$acc routine seq
     implicit none
     real*8, intent(inout) :: cons_state(:)
     integer, intent(in)   :: i, j, k
@@ -108,13 +104,11 @@ contains
     real*8 :: g(3,3), ginv(3,3), sqg
     real*8 :: S_cov(3)
     integer :: ii, jj
-#ifndef USE_OPENACC
     real*8 :: diagnostic_before(neq)
     if (do_numerical_diagnostics) then
       diagnostic_before=cons_state
       call count_numerical_event(NUM_C2P_CALLS)
     end if
-#endif
 
     ! 1. LEER MÉTRICA DE LA CACHÉ
     g(:,:)    = gamma_c(:,:,i,j,k)
@@ -126,18 +120,14 @@ contains
 
     ! --- ESCUDO PRE-INVERSIÓN ---
     if (cons_state(eq_de) <= local_D_floor) then
-#ifndef USE_OPENACC
       call count_numerical_event(NUM_C2P_LOW_D)
-#endif
       prim_state(eq_de) = rho_floor
       prim_state(eq_pr) = p_floor
       prim_state(eq_vx:eq_vz) = 0.0d0
       cons_state(eq_de) = local_D_floor
       cons_state(eq_pr) = local_tau_floor
       cons_state(eq_vx:eq_vz) = 0.0d0
-#ifndef USE_OPENACC
       if (do_numerical_diagnostics) call record_numerical_change(diagnostic_before,cons_state)
-#endif
       return
     end if
 
@@ -157,9 +147,7 @@ contains
     S_sq_max = max(0.0d0, (E_tot-cons_state(eq_de))*(E_tot+cons_state(eq_de)))
 
     if (S_sq > S_sq_max .and. S_sq > 1.0d-20) then
-#ifndef USE_OPENACC
       call count_numerical_event(NUM_C2P_MOMENTUM)
-#endif
       scale_factor = sqrt(v_max * S_sq_max / S_sq)
       cons_state(eq_vx) = cons_state(eq_vx) * scale_factor
       cons_state(eq_vy) = cons_state(eq_vy) * scale_factor
@@ -172,9 +160,7 @@ contains
 
     ! --- ESCUDO DE FALLO DEL SOLUCIONADOR ---
     if (W < 1.0d0) then
-#ifndef USE_OPENACC
       call count_numerical_event(NUM_C2P_ROOT_FAIL)
-#endif
       prim_state(eq_de) = rho_floor
       prim_state(eq_pr) = p_floor
       prim_state(eq_vx:eq_vz) = 0.0d0
@@ -182,9 +168,7 @@ contains
       cons_state(eq_de) = local_D_floor
       cons_state(eq_pr) = local_tau_floor
       cons_state(eq_vx:eq_vz) = 0.0d0
-#ifndef USE_OPENACC
       if (do_numerical_diagnostics) call record_numerical_change(diagnostic_before,cons_state)
-#endif
       return
     end if
 
@@ -192,18 +176,14 @@ contains
     call eval_V_and_dV(W, cons_state, V, dV)
 
     if (V <= 0.0d0 .or. isnan(V)) then
-#ifndef USE_OPENACC
       call count_numerical_event(NUM_C2P_BAD_V)
-#endif
       prim_state(eq_de) = rho_floor
       prim_state(eq_pr) = p_floor
       prim_state(eq_vx:eq_vz) = 0.0d0
       cons_state(eq_de) = local_D_floor
       cons_state(eq_pr) = local_tau_floor
       cons_state(eq_vx:eq_vz) = 0.0d0
-#ifndef USE_OPENACC
       if (do_numerical_diagnostics) call record_numerical_change(diagnostic_before,cons_state)
-#endif
       return
     end if
 
@@ -229,9 +209,7 @@ contains
         isnan(prim_state(eq_de)) .or. isnan(prim_state(eq_pr)) .or. &
         isnan(prim_state(eq_vx)) .or. isnan(prim_state(eq_vy)) .or. isnan(prim_state(eq_vz)) .or. &
         isnan(v_sq_final) .or. v_sq_final >= v_max) then
-#ifndef USE_OPENACC
       call count_numerical_event(NUM_C2P_SANITIZE)
-#endif
       prim_state(eq_de) = rho_floor
       prim_state(eq_pr) = p_floor
       prim_state(eq_vx:eq_vz) = 0.0d0
@@ -240,9 +218,7 @@ contains
       cons_state(eq_pr) = local_tau_floor
       cons_state(eq_vx:eq_vz) = 0.0d0
     end if
-#ifndef USE_OPENACC
     if (do_numerical_diagnostics) call record_numerical_change(diagnostic_before,cons_state)
-#endif
   end subroutine cons_to_prim
 
   ! ===================================================================================
@@ -251,7 +227,6 @@ contains
 
   ! Función auxiliar V(W) y su derivada dV/dW para Newton-Raphson.
   subroutine eval_V_and_dV(W, cons_state, V, dV)
-    !$acc routine seq
     real*8, intent(in)  :: W, cons_state(:)
     real*8, intent(out) :: V, dV
     real*8 :: denom
@@ -263,7 +238,6 @@ contains
 
   ! Define la función residual fn(W) que debe ser 0, y su jacobiano dfn/dW.
   subroutine eval_residual(W, cons_state, i, j, k, residual, d_residual)
-    !$acc routine seq
     implicit none
     real*8, intent(in)  :: W, cons_state(:)
     integer, intent(in) :: i, j, k
@@ -294,7 +268,6 @@ contains
 
   ! Solucionador híbrido Newton-Raphson + Bisección
   function root_safe_newton(cons_state, i, j, k, x1_in, x2_in) result(root)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: cons_state(:)
     integer, intent(in) :: i, j, k
@@ -390,7 +363,6 @@ contains
 
   ! Método de Brent
   function root_brent(cons_state, i, j, k) result(root)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: cons_state(:)
     integer, intent(in) :: i, j, k
@@ -484,7 +456,6 @@ contains
   ! Cuantifica cuánta masa, momento y energía cruza dinámicamente la pared.
 
   subroutine calc_fluxes(prim_state, f_out, scan_dir, alpha, beta, g, sqg)
-    !$acc routine seq
     implicit none
     real*8, intent(in)  :: prim_state(:)
     integer, intent(in) :: scan_dir
@@ -560,7 +531,6 @@ contains
   ! energía causados exclusivamente por la geometría del espacio curvo (Gravedad).
 
   subroutine calc_sources(prim_state, src_out, i, j, k)
-    !$acc routine seq
     implicit none
     real*8, intent(in)  :: prim_state(:)
     integer, intent(in) :: i, j, k

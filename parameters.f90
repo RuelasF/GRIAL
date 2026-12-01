@@ -441,9 +441,6 @@ contains
     if (rec_method_id < REC_GODUNOV .or. rec_method_id > REC_WENO5) then
       call parameter_error(file_name, 0, 'identificador de reconstruccion invalido')
     end if
-    if (do_numerical_diagnostics .and. accelerator_enabled) then
-      call parameter_error(file_name, 0, 'numerical_diagnostics requiere el backend CPU/OpenMP')
-    end if
     if (.not. all(ieee_is_finite(shock_sensor_thresholds)) .or. &
         any(shock_sensor_thresholds <= 0.0d0) .or. &
         any(shock_sensor_thresholds(1:2) > shock_sensor_thresholds(3:4)) .or. &

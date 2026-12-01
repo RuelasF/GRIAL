@@ -62,7 +62,7 @@ module variables
 
     ! ==========================================================
     ! ARREGLOS DE ESTADO (HIDRODINÁMICA)
-    ! Layout SoA apto para GPU: [x, y, z, variable]. El primer índice espacial
+    ! Layout SoA: [x, y, z, variable]. El primer índice espacial
     ! es contiguo, por lo que hilos vecinos de un warp leen direcciones vecinas.
     ! ==========================================================
     real*8, allocatable :: u(:,:,:,:)       ! Estado conservativo paso 'n'
@@ -141,19 +141,12 @@ module variables
     real*8, parameter :: SENSOR_DEFAULTS(7) = [0.40d0,0.15d0,0.80d0,0.50d0,10.0d0,10.0d0,100.0d0]
     real*8 :: shock_sensor_thresholds(7) = SENSOR_DEFAULTS
 
-    ! Banderas numéricas para los kernels. Evitan comparar cadenas y usar
-    ! punteros a procedimientos dentro del dispositivo OpenACC.
     logical :: use_srhd_wavespeeds = .false.
     logical :: flat_cartesian_sources = .false.
     logical :: curved_metric = .true.
     logical :: cylindrical_geometry = .false.
     logical :: polar_geometry = .false.
 
-#ifdef USE_OPENACC
-    logical, parameter :: accelerator_enabled = .true.
-#else
-    logical, parameter :: accelerator_enabled = .false.
-#endif
 
     logical :: do_mdot_extraction = .false.      ! Extracción de tasa de acreción
     logical :: do_gw_extraction = .false.        ! Extracción de ondas gravitacionales
@@ -310,20 +303,6 @@ module variables
     logical :: do_restart = .false.
     character(len=100) :: restart_file = 'FontDaigne_Equatorial_test/checkpoint_weno5_hlle_08800.rst'
 
-    ! Símbolos de módulo visibles desde rutinas `!$acc routine`. La memoria
-    ! real se crea y puebla después de conocer la malla, en accelerator.f90.
-    !$acc declare create(nx,ny,nz,nghost,dx,dy,dz,adb_idx,g1,rho_floor,p_floor)
-    !$acc declare create(rec_method_id,tvd_limiter_id,riemann_solver_id,use_shock_sensor)
-    !$acc declare create(use_srhd_wavespeeds,flat_cartesian_sources,curved_metric)
-    !$acc declare create(cylindrical_geometry,polar_geometry,case_id)
-    !$acc declare create(jet_ambient_density,jet_ambient_pressure,jet_ambient_velocity)
-    !$acc declare create(jet_nozzle_radius,jet_density,jet_pressure,jet_velocity)
-    !$acc declare create(x,y,z,x_face,y_face,z_face,u,up,p,rhs,michel_injector)
-    !$acc declare create(alpha_c,beta_c,gamma_c,gamma_inv_c,gmunu_c,sqrt_gamma_c)
-    !$acc declare create(chris_c,dg_c,dlna_c)
-    !$acc declare create(alpha_f_x,beta_f_x,gamma_f_x,sqrt_gamma_f_x)
-    !$acc declare create(alpha_f_y,beta_f_y,gamma_f_y,sqrt_gamma_f_y)
-    !$acc declare create(alpha_f_z,beta_f_z,gamma_f_z,sqrt_gamma_f_z)
 
 contains
 

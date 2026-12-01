@@ -16,7 +16,6 @@ program grial
   use fluxes
   use reconstruction
   use evolution
-  use accelerator
   use output
   implicit none
 
@@ -141,8 +140,6 @@ program grial
     call save_vtk_at_time(integration_time)
   end if
 
-  call initialize_accelerator()
-  call initialize_rhs_accelerator()
 
   call initialize_auxiliary_output(.not. do_restart)
   call initialize_radial_mass_output()
@@ -172,7 +169,6 @@ program grial
     ! Integral de volumen lógico 3D Coordenado
     ! (El Jacobiano dr/dx ya está matemáticamente embebido en el sqrt(gamma) dentro de u(eq_de))
     !$OMP PARALLEL DO REDUCTION(+:total_mass) PRIVATE(i, j, k)
-    !$ACC PARALLEL LOOP COLLAPSE(3) REDUCTION(+:total_mass) PRESENT(up)
     do k = 1, nz
       do j = 1, ny
         do i = 1, nx
@@ -180,7 +176,6 @@ program grial
         end do
       end do
     end do
-    !$ACC END PARALLEL LOOP
     !$OMP END PARALLEL DO
 
     write(*,*) 'Initial Mass in domain: ', total_mass
@@ -198,7 +193,6 @@ program grial
     ! --- INYECCIÓN RETRASADA, CONFIGURABLE Y REPRODUCIBLE ---
     if (apply_perturbation .and. .not. perturbation_applied .and. &
         integration_time >= perturbation_time) then
-      call accelerator_update_host()
       print *, ""
       print *, "=========================================================="
       print *, ">>> TIEMPO DE PERTURBACION ALCANZADO: ", integration_time
@@ -229,7 +223,6 @@ program grial
         end do
         !$OMP END PARALLEL DO
         call set_boundary_conditions(p)
-        call accelerator_update_device()
 
         perturbation_applied = .true.
         call write_perturbation_event(integration_time)
@@ -244,7 +237,6 @@ program grial
     integration_time = integration_time + dt
 
     !$OMP PARALLEL DO PRIVATE(i,j,k)
-    !$ACC PARALLEL LOOP COLLAPSE(3) PRESENT(u,up)
     do k=1,nz
       do j=1,ny
         do i=1,nx
@@ -252,13 +244,8 @@ program grial
         end do
       end do
     end do
-    !$ACC END PARALLEL LOOP
     !$OMP END PARALLEL DO
-    if (accelerator_enabled) then
-      call set_boundary_conditions_accelerator(p)
-    else
-      call set_boundary_conditions(p)
-    end if
+    call set_boundary_conditions(p)
 
     ! Integrador Runge-Kutta Fuerte de Preservación de Estabilidad (SSP)
     do rk = 1, 3
@@ -270,7 +257,6 @@ program grial
       ! B. Avance Temporal Low-Storage
       ! (Las operaciones matriciales vectorizadas funcionan sin bucles for)
       !$OMP PARALLEL DO PRIVATE(i,j,k)
-      !$ACC PARALLEL LOOP COLLAPSE(3) PRESENT(u,up,rhs)
       do k=1,nz
         do j=1,ny
           do i=1,nx
@@ -284,12 +270,10 @@ program grial
           end do
         end do
       end do
-      !$ACC END PARALLEL LOOP
       !$OMP END PARALLEL DO
 
       ! C. Recuperación Termodinámica (Conservativas -> Primitivas)
       !$OMP PARALLEL DO PRIVATE(i, j, k)
-      !$ACC PARALLEL LOOP COLLAPSE(3) PRESENT(up,p,gamma_c,gamma_inv_c,sqrt_gamma_c)
       do k = 1, nz
         do j = 1, ny
           do i = 1, nx
@@ -297,15 +281,10 @@ program grial
           end do
         end do
       end do
-      !$ACC END PARALLEL LOOP
       !$OMP END PARALLEL DO
 
       ! D. Actualización de Topología de Red
-      if (accelerator_enabled) then
-        call set_boundary_conditions_accelerator(p)
-      else
-        call set_boundary_conditions(p)
-      end if
+      call set_boundary_conditions(p)
 
     end do
 
@@ -315,13 +294,11 @@ program grial
     ! Corrección: Sustitución de 'is_flat' por la validación arquitectónica global
     if (trim(metric_type) /= 'Minkowski' .and. bh_mass > 0.0d0) then
       if (mod(n_steps, extraction_stride) == 0) then
-        call accelerator_update_host()
         if (do_gw_extraction) call calc_gw_strain(integration_time)
         if (do_mdot_extraction) call calc_m_dot(integration_time)
       end if
     end if
     if (do_ppi_diagnostics .and. mod(n_steps, diagnostic_stride) == 0) then
-      call accelerator_update_host()
       call calc_ppi_modes(integration_time)
       call calc_global_diagnostics(integration_time)
     end if
@@ -336,7 +313,6 @@ program grial
       ! Integral de volumen lógico 3D Coordenado
       ! (El Jacobiano dr/dx ya está matemáticamente embebido en el sqrt(gamma) dentro de u(eq_de))
         !$OMP PARALLEL DO REDUCTION(+:total_mass) PRIVATE(i, j, k)
-        !$ACC PARALLEL LOOP COLLAPSE(3) REDUCTION(+:total_mass) PRESENT(u)
         do k = 1, nz
           do j = 1, ny
             do i = 1, nx
@@ -344,7 +320,6 @@ program grial
             end do
           end do
         end do
-        !$ACC END PARALLEL LOOP
         !$OMP END PARALLEL DO
 
         write(*,*) 'Total Mass in domain: ', total_mass
@@ -382,13 +357,11 @@ program grial
 
     ! --- EJECUCIÓN DEL GUARDADO A DISCO ---
     if (integration_time >= next_save_time) then
-      call accelerator_update_host()
       call save_vtk_at_time(next_save_time)
       next_save_time = next_save_time + save_interval
     end if
 
     if (integration_time >= next_checkpoint) then
-      call accelerator_update_host()
       call save_checkpoint(n_steps, integration_time)
       next_checkpoint = next_checkpoint + checkpoint_interval
     end if
@@ -398,13 +371,11 @@ program grial
   ! Garantiza una muestra diagnóstica exactamente en el tiempo final aunque
   ! el último paso no coincida con el stride periódico.
   if (do_ppi_diagnostics .and. mod(n_steps, diagnostic_stride) /= 0) then
-    call accelerator_update_host()
     call calc_ppi_modes(integration_time)
     call calc_global_diagnostics(integration_time)
   end if
   if (trim(metric_type) /= 'Minkowski' .and. bh_mass > 0.0d0 .and. &
       mod(n_steps, extraction_stride) /= 0) then
-    call accelerator_update_host()
     if (do_gw_extraction) call calc_gw_strain(integration_time)
     if (do_mdot_extraction) call calc_m_dot(integration_time)
   end if
@@ -412,7 +383,6 @@ program grial
   ! Evaluación final de errores L1/L2 si corresponde al test
   if (do_numerical_diagnostics .and. mod(n_steps,diagnostic_stride) /= 0) &
     call write_numerical_diagnostics()
-  call accelerator_update_host()
   call calc_convergence_norms()
 
   ! =========================================================================
@@ -432,9 +402,6 @@ program grial
     ' TIEMPO TOTAL DE EJECUCIÓN: ', elap_h, 'h ', elap_m, 'm ', elap_s, 's'
   write(*, '(A, /)') '========================================================='
 
-  call finalize_rhs_accelerator()
-  call finalize_accelerator()
-
   deallocate(x,y,z,var_names)
   deallocate(u,up,s,rhs,p)
   deallocate(alpha_c,beta_c,gamma_c,gamma_inv_c,gmunu_c,sqrt_gamma_c,chris_c,dg_c,dlna_c)
@@ -448,5 +415,13 @@ program grial
   if (nz > 1) then
     deallocate(alpha_f_z,beta_f_z,gamma_f_z,sqrt_gamma_f_z)
   end if
+
+contains
+
+  real*8 function wall_time_seconds()
+    integer :: count,count_rate
+    call system_clock(count,count_rate)
+    wall_time_seconds=dble(count)/dble(count_rate)
+  end function wall_time_seconds
 
 end program grial

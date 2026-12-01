@@ -117,7 +117,7 @@ def compare(reference: pathlib.Path, candidate: pathlib.Path, relative_tolerance
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=pathlib.Path, help="VTK de referencia CPU")
-    parser.add_argument("candidate", type=pathlib.Path, help="VTK candidato GPU")
+    parser.add_argument("candidate", type=pathlib.Path, help="VTK candidato")
     parser.add_argument("--relative-tolerance", type=float, default=1.0e-8)
     parser.add_argument("--absolute-tolerance", type=float, default=1.0e-12)
     arguments = parser.parse_args()

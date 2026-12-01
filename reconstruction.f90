@@ -26,21 +26,18 @@ contains
   ! forzar la monotonicidad estricta en las interfaces.
 
   real*8 function minmod_2(a, b)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: a, b
     minmod_2 = 0.5d0 * (sign(1.0d0, a) + sign(1.0d0, b)) * min(abs(a), abs(b))
   end function minmod_2
 
   real*8 function minmod_3(a, b, c)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: a, b, c
     minmod_3 = sign(1.0d0, a) * max(0.0d0, min(abs(a), sign(1.0d0, a)*b, sign(1.0d0, a)*c))
   end function minmod_3
 
   real*8 function minmod_4(a, b, c, d)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: a, b, c, d
     minmod_4 = 0.125d0 * (sign(1.0d0, a) + sign(1.0d0, b)) * abs(sign(1.0d0, a) + sign(1.0d0, c)) &
@@ -142,7 +139,6 @@ contains
 
   ! weno-dinamico
   function weno3_interface(q) result(weno_val)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: q(-1:)
     real*8 :: weno_val
@@ -189,7 +185,6 @@ contains
   ! para evitar la degradación del orden cerca de extremos suaves, superando
   ! al WENO5 clásico de Jiang-Shu.
   function weno5_interface(q) result(weno_val)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: q(-2:)
     real*8 :: weno_val
@@ -225,7 +220,6 @@ contains
   ! límites geométricos locales. Extraordinariamente nítido en choques, aunque
   ! puede generar ligeras inestabilidades en la relatividad acoplada.
   function mp5_interface(q) result(mp5_val)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: q(-2:)
     real*8 :: mp5_val, val_L, val_mp, d_jm1, d_j, d_jp1, dm4_jph, dm4_jmh
@@ -263,7 +257,6 @@ contains
   ! Función: tvd_slope
   ! Selector dinámico (numérico) de limitadores de segundo orden.
   function tvd_slope(a, b, limiter_id) result(slope)
-    !$acc routine seq
     real*8, intent(in) :: a, b
     integer, intent(in) :: limiter_id
     real*8 :: slope
@@ -285,14 +278,13 @@ contains
   end function tvd_slope
 
 
-  ! Reconstrucción de una sola cara para el backend OpenACC. El esténcil
+  ! Reconstrucción de una sola cara. El esténcil
   ! contiene las seis celdas i-2,...,i+3 alrededor de la cara i+1/2.
   ! Esta variante no crea tiras por hilo y conserva exactamente la jerarquía
   ! Godunov -> TVD -> WENO3 -> MP5/WENO5 del camino CPU.
   subroutine reconstruct_face_state(stencil, face_index, nodes, sweep_dir, method_id, &
                                     limiter_id, shock_sensor_enabled, metric_is_curved, &
                                     rho_floor_local, p_floor_local, q_left, q_right, sensor_limits)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: stencil(neq,-2:3)
     integer, intent(in) :: face_index, nodes, sweep_dir, method_id, limiter_id

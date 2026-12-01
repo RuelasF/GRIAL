@@ -14,7 +14,7 @@ program test_sensor_symmetry
   metric_type='Minkowski'; curved_metric=.false.
   rho_floor=1.0d-10; p_floor=1.0d-13
   tvd_limiter_id=LIM_MC
-  do_numerical_diagnostics=.not. accelerator_enabled
+  do_numerical_diagnostics=.true.
   worst_error=0.0d0; checks=0
 
   ! Reflection swaps the two face states and reverses the normal velocity.

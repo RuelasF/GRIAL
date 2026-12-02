@@ -79,10 +79,10 @@ contains
             flux_strip(:,i) = 0.0d0
           else
             ! Leer de la caché de la interfaz X (índice de cara i -> caché i+1).
-            a    = alpha_f_x(i+1, j, k)
-            b(:) = beta_f_x(:, i+1, j, k)
-            g(:,:) = gamma_f_x(:, :, i+1, j, k)
-            sqg  = sqrt_gamma_f_x(i+1, j, k)
+            a    = alpha_f_x(i+1, j)
+            b(:) = beta_f_x(:, i+1, j)
+            g(:,:) = gamma_f_x(:, :, i+1, j)
+            sqg  = sqrt_gamma_f_x(i+1, j)
 
             call resolve_riemann_problem(q_L_strip(:,i), q_R_strip(:,i), &
                                          DIR_X, a, b, g, sqg, flux_strip(:,i))
@@ -139,10 +139,10 @@ contains
                 abs(sin(y_face(j))) <= 64.0d0*epsilon(1.0d0)) then
               flux_strip(:,j) = 0.0d0
             else
-              a      = alpha_f_y(i, j+1, k)
-              b(:)   = beta_f_y(:, i, j+1, k)
-              g(:,:) = gamma_f_y(:, :, i, j+1, k)
-              sqg    = sqrt_gamma_f_y(i, j+1, k)
+              a      = alpha_f_y(i, j+1)
+              b(:)   = beta_f_y(:, i, j+1)
+              g(:,:) = gamma_f_y(:, :, i, j+1)
+              sqg    = sqrt_gamma_f_y(i, j+1)
 
               call resolve_riemann_problem(q_L_strip(:,j), q_R_strip(:,j), &
                                            DIR_Y, a, b, g, sqg, flux_strip(:,j))
@@ -186,10 +186,10 @@ contains
 
           ! C. Cálculo de Flujos
           do k = 0, nz
-            a    = alpha_f_z(i, j, k+1)
-            b(:) = beta_f_z(:, i, j, k+1)
-            g(:,:) = gamma_f_z(:, :, i, j, k+1)
-            sqg  = sqrt_gamma_f_z(i, j, k+1)
+            a    = alpha_f_z(i, j)
+            b(:) = beta_f_z(:, i, j)
+            g(:,:) = gamma_f_z(:, :, i, j)
+            sqg  = sqrt_gamma_f_z(i, j)
 
             call resolve_riemann_problem(q_L_strip(:,k), q_R_strip(:,k), DIR_Z, a, b, g, sqg, flux_strip(:,k))
           end do
@@ -243,9 +243,9 @@ contains
         do i = 1, nx
 
           ! Leer métrica INVERSA (contravariante) en el centro de la celda
-          alpha    = alpha_c(i,j,k)
-          beta(:)  = beta_c(:,i,j,k)
-          ginv(:,:) = gamma_inv_c(:,:,i,j,k) ! gamma^ij
+          alpha    = alpha_c(i,j)
+          beta(:)  = beta_c(:,i,j)
+          ginv(:,:) = gamma_inv_c(:,:,i,j) ! gamma^ij
 
           if (.not. ieee_is_finite(alpha) .or. alpha <= 0.0d0 .or. &
               .not. all(ieee_is_finite(beta)) .or. &

@@ -6,9 +6,9 @@ Las tablas enlazan los procedimientos de cada módulo y programa con su archivo 
 
 | Procedimiento | Tipo | Responsabilidad | Fuente |
 |---|---|---|---|
-| `count_numerical_event` | Subrutina | Contadores y reconocimiento de la geometría | [variables.f90, L309](variables.f90#L309) |
-| `record_numerical_change` | Subrutina | Contadores y reconocimiento de la geometría | [variables.f90, L320](variables.f90#L320) |
-| `is_polar_geometry` | Función | Contadores y reconocimiento de la geometría | [variables.f90, L331](variables.f90#L331) |
+| `count_numerical_event` | Subrutina | Contadores y reconocimiento de la geometría | [variables.f90, L307](variables.f90#L307) |
+| `record_numerical_change` | Subrutina | Contadores y reconocimiento de la geometría | [variables.f90, L318](variables.f90#L318) |
+| `is_polar_geometry` | Función | Contadores y reconocimiento de la geometría | [variables.f90, L329](variables.f90#L329) |
 
 ## parameters — Lectura y validación del archivo de parámetros
 
@@ -49,22 +49,22 @@ Las tablas enlazan los procedimientos de cada módulo y programa con su archivo 
 | `choose_numerical_architecture` | Subrutina | Esquema y malla | [initialization.f90, L23](initialization.f90#L23) |
 | `allocate_and_grid` | Subrutina | Esquema y malla | [initialization.f90, L89](initialization.f90#L89) |
 | `precalculate_metric_cache` | Subrutina | Geometría precalculada | [initialization.f90, L268](initialization.f90#L268) |
-| `initialize_problem` | Subrutina | Selección e inicialización | [initialization.f90, L397](initialization.f90#L397) |
-| `setup_sod` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L505](initialization.f90#L505) |
-| `setup_strong_shock` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L532](initialization.f90#L532) |
-| `setup_shu_osher` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L559](initialization.f90#L559) |
-| `setup_kelvin_helmholtz` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L588](initialization.f90#L588) |
-| `setup_axisymmetric_jet` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L619](initialization.f90#L619) |
-| `setup_convergence_test` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L651](initialization.f90#L651) |
-| `setup_michel_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L678](initialization.f90#L678) |
-| `setup_dust_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L706](initialization.f90#L706) |
-| `setup_offaxis_blast` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L730](initialization.f90#L730) |
-| `setup_font_daigne_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L760](initialization.f90#L760) |
-| `setup_font_daigne_sagital` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L790](initialization.f90#L790) |
-| `setup_font_daigne` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L817](initialization.f90#L817) |
-| `setup_fishbone_moncrief_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L845](initialization.f90#L845) |
-| `setup_fishbone_moncrief_sagittal` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L852](initialization.f90#L852) |
-| `setup_fishbone_moncrief` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L859](initialization.f90#L859) |
+| `initialize_problem` | Subrutina | Selección e inicialización | [initialization.f90, L389](initialization.f90#L389) |
+| `setup_sod` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L497](initialization.f90#L497) |
+| `setup_strong_shock` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L524](initialization.f90#L524) |
+| `setup_shu_osher` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L551](initialization.f90#L551) |
+| `setup_kelvin_helmholtz` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L580](initialization.f90#L580) |
+| `setup_axisymmetric_jet` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L611](initialization.f90#L611) |
+| `setup_convergence_test` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L643](initialization.f90#L643) |
+| `setup_michel_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L670](initialization.f90#L670) |
+| `setup_dust_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L698](initialization.f90#L698) |
+| `setup_offaxis_blast` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L722](initialization.f90#L722) |
+| `setup_font_daigne_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L752](initialization.f90#L752) |
+| `setup_font_daigne_sagital` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L782](initialization.f90#L782) |
+| `setup_font_daigne` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L809](initialization.f90#L809) |
+| `setup_fishbone_moncrief_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L837](initialization.f90#L837) |
+| `setup_fishbone_moncrief_sagittal` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L844](initialization.f90#L844) |
+| `setup_fishbone_moncrief` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L851](initialization.f90#L851) |
 
 ## metrics — Geometría del espacio-tiempo fijo
 

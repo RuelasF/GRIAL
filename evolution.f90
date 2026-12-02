@@ -210,9 +210,8 @@ contains
 
 
   ! ====================================================================
-  ! Cálculo del Paso de Tiempo Dinámico (CFL Adaptativo)
-  ! Evalúa la velocidad de la luz coordenada y el transporte del fluido
-  ! para garantizar la estabilidad estricta del integrador RK3.
+  ! Paso CFL a partir de la geometría fija.
+  ! Se usa la cota causal en todas las direcciones activas.
   ! ====================================================================
   subroutine update_adaptive_dt()
     use variables
@@ -220,7 +219,7 @@ contains
 
     real*8 :: max_vx, max_vy, max_vz, inverse_dt
     real*8 :: local_vx, local_vy, local_vz, alpha, beta(3), ginv(3,3)
-    integer :: i, j, k, invalid_cfl_cells
+    integer :: i, j, invalid_cfl_cells
 
     max_vx = 0.0d0
     max_vy = 0.0d0
@@ -236,39 +235,37 @@ contains
 
     ! Cotas causales máximas en cada dirección. El cono de luz es una cota
     ! segura tanto para GRHD como para las futuras ondas rápidas de GRMHD.
-    !$OMP PARALLEL DO PRIVATE(i, j, k, alpha, beta, ginv, local_vx, local_vy, local_vz) &
-    !$OMP REDUCTION(max:max_vx, max_vy, max_vz) REDUCTION(+:invalid_cfl_cells) COLLAPSE(3)
-    do k = 1, nz
-      do j = 1, ny
-        do i = 1, nx
+    !$OMP PARALLEL DO PRIVATE(i, j, alpha, beta, ginv, local_vx, local_vy, local_vz) &
+    !$OMP REDUCTION(max:max_vx, max_vy, max_vz) REDUCTION(+:invalid_cfl_cells) COLLAPSE(2)
+    do j = 1, ny
+      do i = 1, nx
 
-          ! Leer métrica INVERSA (contravariante) en el centro de la celda
-          alpha    = alpha_c(i,j)
-          beta(:)  = beta_c(:,i,j)
-          ginv(:,:) = gamma_inv_c(:,:,i,j) ! gamma^ij
+        ! Leer métrica INVERSA (contravariante) en el centro de la celda
+        alpha    = alpha_c(i,j)
+        beta(:)  = beta_c(:,i,j)
+        ginv(:,:) = gamma_inv_c(:,:,i,j) ! gamma^ij
 
-          if (.not. ieee_is_finite(alpha) .or. alpha <= 0.0d0 .or. &
-              .not. all(ieee_is_finite(beta)) .or. &
-              .not. ieee_is_finite(ginv(1,1)) .or. ginv(1,1) <= 0.0d0 .or. &
-              (ny > 1 .and. (.not. ieee_is_finite(ginv(2,2)) .or. ginv(2,2) <= 0.0d0)) .or. &
-              (nz > 1 .and. (.not. ieee_is_finite(ginv(3,3)) .or. ginv(3,3) <= 0.0d0))) then
-            invalid_cfl_cells = invalid_cfl_cells + 1
-            cycle
-          end if
+        if (.not. ieee_is_finite(alpha) .or. alpha <= 0.0d0 .or. &
+            .not. all(ieee_is_finite(beta)) .or. &
+            .not. ieee_is_finite(ginv(1,1)) .or. ginv(1,1) <= 0.0d0 .or. &
+            (ny > 1 .and. (.not. ieee_is_finite(ginv(2,2)) .or. ginv(2,2) <= 0.0d0)) .or. &
+            (nz > 1 .and. (.not. ieee_is_finite(ginv(3,3)) .or. ginv(3,3) <= 0.0d0))) then
+          invalid_cfl_cells = invalid_cfl_cells + 1
+          cycle
+        end if
 
-          ! Límite Causal Absoluto Físico (Cono de Luz Coordenado: ds^2 = 0)
-          ! La velocidad coordenada de la luz en Kerr usa el componente gamma^ii
-          local_vx = alpha * sqrt(ginv(1,1)) + abs(beta(1))
-          max_vx = max(max_vx, local_vx)
-          if (ny > 1) then
-            local_vy = alpha * sqrt(ginv(2,2)) + abs(beta(2))
-            max_vy = max(max_vy, local_vy)
-          end if
-          if (nz > 1) then
-            local_vz = alpha * sqrt(ginv(3,3)) + abs(beta(3))
-            max_vz = max(max_vz, local_vz)
-          end if
-        end do
+        ! Límite Causal Absoluto Físico (Cono de Luz Coordenado: ds^2 = 0)
+        ! La velocidad coordenada de la luz en Kerr usa el componente gamma^ii
+        local_vx = alpha * sqrt(ginv(1,1)) + abs(beta(1))
+        max_vx = max(max_vx, local_vx)
+        if (ny > 1) then
+          local_vy = alpha * sqrt(ginv(2,2)) + abs(beta(2))
+          max_vy = max(max_vy, local_vy)
+        end if
+        if (nz > 1) then
+          local_vz = alpha * sqrt(ginv(3,3)) + abs(beta(3))
+          max_vz = max(max_vz, local_vz)
+        end if
       end do
     end do
     !$OMP END PARALLEL DO

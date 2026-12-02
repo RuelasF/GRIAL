@@ -31,7 +31,7 @@ program grial
   integer :: eta_h, eta_m, eta_s
   integer :: elap_h, elap_m, elap_s
 
-  real*8 :: total_mass
+  real*8 :: total_mass, dt_cfl
 
   argument_count = command_argument_count()
   check_only = .false.
@@ -155,7 +155,9 @@ program grial
   ! Mantiene el calendario absoluto de salidas al reiniciar; desplazarlo desde
   ! integration_time omitiría los frames nominales posteriores al checkpoint.
   next_save_time = dble(int(integration_time/save_interval) + 1)*save_interval
-  call update_adaptive_dt() ! Inicialización del primer dt
+  ! La geometría y el CFL quedan fijos tras inicializar o cargar el checkpoint.
+  call update_adaptive_dt()
+  dt_cfl = dt
 
   session_start_time = integration_time
   if (final_time > 0.0d0) then
@@ -184,7 +186,7 @@ program grial
   ! 2. BUCLE PRINCIPAL DE INTEGRACIÓN TEMPORAL (SSP-RK3)
   ! =========================================================================
   do while (integration_time < final_time)
-    call update_adaptive_dt()
+    dt = dt_cfl
 
     if (integration_time + dt > final_time) then
       dt = final_time - integration_time

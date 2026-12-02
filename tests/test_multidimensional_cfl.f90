@@ -57,6 +57,12 @@ contains
       gamma_inv_c(direction,direction,:,:) = inverse_diagonal(direction)
     end do
 
+    ! En 3D los máximos en x e y ocurren en celdas distintas.
+    if (nz > 1) then
+      beta_c(1,nx,:) = 0.0d0
+      beta_c(2,1:nx-1,:) = 0.0d0
+    end if
+
     call update_adaptive_dt()
     if (.not. ieee_is_finite(dt) .or. &
         abs(dt-expected_dt) > 64.0d0*epsilon(1.0d0)*max(1.0d0,abs(expected_dt))) then

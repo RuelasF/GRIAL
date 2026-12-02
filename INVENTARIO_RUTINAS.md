@@ -181,7 +181,7 @@ Las tablas enlazan los procedimientos de cada módulo y programa con su archivo 
 |---|---|---|---|
 | `calc_rhs` | Interfaz genérica | Ensamblaje de la derivada temporal | [evolution.f90, L22](evolution.f90#L22) |
 | `calc_rhs_cpu` | Subrutina | Ensamblaje de la derivada temporal | [evolution.f90, L35](evolution.f90#L35) |
-| `update_adaptive_dt` | Subrutina | Condición CFL | [evolution.f90, L217](evolution.f90#L217) |
+| `update_adaptive_dt` | Subrutina | Condición CFL | [evolution.f90, L216](evolution.f90#L216) |
 
 ## output — Archivos, reinicio y observables
 
@@ -223,7 +223,7 @@ Las tablas enlazan los procedimientos de cada módulo y programa con su archivo 
 | Procedimiento | Tipo | Responsabilidad | Fuente |
 |---|---|---|---|
 | `grial` | Programa | Control de la simulación | [grial.f90, L9](grial.f90#L9) |
-| `wall_time_seconds` | Función | Tiempo de reloj | [grial.f90, L421](grial.f90#L421) |
+| `wall_time_seconds` | Función | Tiempo de reloj | [grial.f90, L423](grial.f90#L423) |
 
 ## analysis/torus_initial_profiles — Programa auxiliar de perfiles del toro
 

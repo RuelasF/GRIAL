@@ -1249,7 +1249,6 @@ contains
   ! %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
   subroutine calculate_stress_energy_tensor(prim_state, i, j, k, Tmunu)
-    !$acc routine seq
     implicit none
     real*8, intent(in) :: prim_state(:)
     integer, intent(in) :: i, j, k
@@ -1261,10 +1260,10 @@ contains
     integer :: mu, nu, ii, jj  ! ii, jj agregados para proteger i, j
 
     ! 1. LEER DE LA CACHÉ GLOBAL (Centros)
-    alpha      = alpha_c(i,j,k)
-    beta(:)    = beta_c(:,i,j,k)
-    g(:,:)     = gamma_c(:,:,i,j,k)
-    gmunu(:,:) = gmunu_c(:,:,i,j,k)
+    alpha      = alpha_c(i,j)
+    beta(:)    = beta_c(:,i,j)
+    g(:,:)     = gamma_c(:,:,i,j)
+    gmunu(:,:) = gmunu_c(:,:,i,j)
 
     v(1) = prim_state(eq_vx)
     v(2) = prim_state(eq_vy)

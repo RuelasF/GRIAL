@@ -58,8 +58,6 @@ contains
     ! 1-nghost:0, so nghost=2 leaves index -2 stale even though it is allocated.
     ! TVD/WENO3 without the sensor only need two *filled* layers.
     if (use_shock_sensor .and. rec_method_id /= REC_GODUNOV) nghost=max(nghost,3)
-    ! The generic device stencil loads -2:2 for every reconstruction method.
-    if (accelerator_enabled) nghost=max(nghost,3)
 
     select case(riemann_solver_id)
     case(RS_HLLE)
@@ -217,7 +215,6 @@ contains
     ! -------------------------------------------------------------
     allocate(u(1:nx,1:ny,1:nz,neq))
     allocate(up(1:nx,1:ny,1:nz,neq))
-    allocate(s(1:nx,1:ny,1:nz,neq))
     allocate(rhs(1:nx,1:ny,1:nz,neq))
     allocate(p(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
 
@@ -232,37 +229,37 @@ contains
     ! ==========================================================
     ! ALOCACIÓN DE LA CACHÉ DE MÉTRICA
     ! ==========================================================
-    ! 1. Centros (1:nx, 1:ny, 1:nz)
-    allocate(alpha_c(1:nx, 1:ny, 1:nz))
-    allocate(beta_c(3, 1:nx, 1:ny, 1:nz))
-    allocate(gamma_c(3, 3, 1:nx, 1:ny, 1:nz))
-    allocate(gamma_inv_c(3, 3, 1:nx, 1:ny, 1:nz))
-    allocate(gmunu_c(0:3, 0:3, 1:nx, 1:ny, 1:nz))
-    allocate(sqrt_gamma_c(1:nx, 1:ny, 1:nz))
-    allocate(chris_c(0:3, 0:3, 0:3, 1:nx, 1:ny, 1:nz))
-    allocate(dg_c(0:3, 0:3, 1:3, 1:nx, 1:ny, 1:nz))
-    allocate(dlna_c(0:3, 1:nx, 1:ny, 1:nz))
+    ! 1. Centros (1:nx, 1:ny)
+    allocate(alpha_c(1:nx, 1:ny))
+    allocate(beta_c(3, 1:nx, 1:ny))
+    allocate(gamma_c(3, 3, 1:nx, 1:ny))
+    allocate(gamma_inv_c(3, 3, 1:nx, 1:ny))
+    allocate(gmunu_c(0:3, 0:3, 1:nx, 1:ny))
+    allocate(sqrt_gamma_c(1:nx, 1:ny))
+    allocate(chris_c(0:3, 0:3, 0:3, 1:nx, 1:ny))
+    allocate(dg_c(0:3, 0:3, 1:3, 1:nx, 1:ny))
+    allocate(dlna_c(0:3, 1:nx, 1:ny))
 
-    ! 2. Interfaces X (1:nx+1, 1:ny, 1:nz)
-    allocate(alpha_f_x(1:nx+1, 1:ny, 1:nz))
-    allocate(beta_f_x(3, 1:nx+1, 1:ny, 1:nz))
-    allocate(gamma_f_x(3, 3, 1:nx+1, 1:ny, 1:nz))
-    allocate(sqrt_gamma_f_x(1:nx+1, 1:ny, 1:nz))
+    ! 2. Interfaces X (1:nx+1, 1:ny)
+    allocate(alpha_f_x(1:nx+1, 1:ny))
+    allocate(beta_f_x(3, 1:nx+1, 1:ny))
+    allocate(gamma_f_x(3, 3, 1:nx+1, 1:ny))
+    allocate(sqrt_gamma_f_x(1:nx+1, 1:ny))
 
-    ! 3. Interfaces Y (1:nx, 1:ny+1, 1:nz)
+    ! 3. Interfaces Y (1:nx, 1:ny+1)
     if (ny > 1) then
-      allocate(alpha_f_y(1:nx, 1:ny+1, 1:nz))
-      allocate(beta_f_y(3, 1:nx, 1:ny+1, 1:nz))
-      allocate(gamma_f_y(3, 3, 1:nx, 1:ny+1, 1:nz))
-      allocate(sqrt_gamma_f_y(1:nx, 1:ny+1, 1:nz))
+      allocate(alpha_f_y(1:nx, 1:ny+1))
+      allocate(beta_f_y(3, 1:nx, 1:ny+1))
+      allocate(gamma_f_y(3, 3, 1:nx, 1:ny+1))
+      allocate(sqrt_gamma_f_y(1:nx, 1:ny+1))
     end if
 
-    ! 4. Interfaces Z (1:nx, 1:ny, 1:nz+1)
+    ! 4. Interfaces Z (1:nx, 1:ny)
     if (nz > 1) then
-      allocate(alpha_f_z(1:nx, 1:ny, 1:nz+1))
-      allocate(beta_f_z(3, 1:nx, 1:ny, 1:nz+1))
-      allocate(gamma_f_z(3, 3, 1:nx, 1:ny, 1:nz+1))
-      allocate(sqrt_gamma_f_z(1:nx, 1:ny, 1:nz+1))
+      allocate(alpha_f_z(1:nx, 1:ny))
+      allocate(beta_f_z(3, 1:nx, 1:ny))
+      allocate(gamma_f_z(3, 3, 1:nx, 1:ny))
+      allocate(sqrt_gamma_f_z(1:nx, 1:ny))
     end if
 
   end subroutine allocate_and_grid
@@ -270,7 +267,7 @@ contains
   subroutine precalculate_metric_cache()
     use variables
     implicit none
-    integer :: i, j, k, ii, jj
+    integer :: i, j, ii, jj
     real*8  :: a, b(3), g(3,3), gmunu_loc(0:3,0:3)
     real*8  :: det_local, dlna_local(0:3)
     real*8  :: chris_local(0:3,0:3,0:3), dg_local(0:3,0:3,1:3)
@@ -280,47 +277,45 @@ contains
     ! ========================================================
     ! 1. MÉTRICA EN LOS CENTROS CELULARES
     ! ========================================================
-    !$OMP PARALLEL DO PRIVATE(i, j, k, a, b, g, gmunu_loc, det_local, dlna_local, chris_local, dg_local) COLLAPSE(3)
-    do k = 1, nz
-      do j = 1, ny
-        do i = 1, nx
-          ! Llamada estricta por keywords. Extraemos dlnalpha y el det_local EXACTO desde aquí.
-          call calculate_metric(x(i), y(j), alpha=a, beta=b, gamma=g, gmunu=gmunu_loc, det=det_local, dlnalpha=dlna_local)
-          call calculate_christoffel_symbols(x(i), y(j), chris_local)
-          call calculate_metric_derivatives(x(i), y(j), dg_local)
+    !$OMP PARALLEL DO PRIVATE(i, j, a, b, g, gmunu_loc, det_local, dlna_local, chris_local, dg_local) COLLAPSE(2)
+    do j = 1, ny
+      do i = 1, nx
+        ! Llamada estricta por keywords. Extraemos dlnalpha y el det_local EXACTO desde aquí.
+        call calculate_metric(x(i), y(j), alpha=a, beta=b, gamma=g, gmunu=gmunu_loc, det=det_local, dlnalpha=dlna_local)
+        call calculate_christoffel_symbols(x(i), y(j), chris_local)
+        call calculate_metric_derivatives(x(i), y(j), dg_local)
 
-          alpha_c(i,j,k) = a
-          beta_c(:,i,j,k) = b(:)
-          gamma_c(:,:,i,j,k) = g(:,:)
-          gmunu_c(:,:,i,j,k) = gmunu_loc(:,:)
+        alpha_c(i,j) = a
+        beta_c(:,i,j) = b(:)
+        gamma_c(:,:,i,j) = g(:,:)
+        gmunu_c(:,:,i,j) = gmunu_loc(:,:)
 
-          ! --- CÁLCULO DE LA INVERSA ESPACIAL (Fórmula ADM) ---
-          ! Relación exacta: gamma^ij = g^ij + (beta^i * beta^j) / alpha^2
-          ! Usando gmunu_loc que contiene la métrica 4D contravariante g^munu
-          do ii = 1, 3
-            do jj = 1, 3
-              gamma_inv_c(ii,jj,i,j,k) = gmunu_loc(ii,jj) + (b(ii) * b(jj)) / (a**2)
-            end do
+        ! --- CÁLCULO DE LA INVERSA ESPACIAL (Fórmula ADM) ---
+        ! Relación exacta: gamma^ij = g^ij + (beta^i * beta^j) / alpha^2
+        ! Usando gmunu_loc que contiene la métrica 4D contravariante g^munu
+        do ii = 1, 3
+          do jj = 1, 3
+            gamma_inv_c(ii,jj,i,j) = gmunu_loc(ii,jj) + (b(ii) * b(jj)) / (a**2)
           end do
-
-          ! --- CÁLCULO DE LA INVERSA ESPACIAL (Regla de Cramer Exacta) ---
-          ! Usamos el det_local analítico puro para garantizar consistencia de bits.
-          ! gamma_inv_c(1,1,i,j,k) = (g(2,2)*g(3,3) - g(2,3)*g(3,2)) / det_local
-          ! gamma_inv_c(1,2,i,j,k) = (g(1,3)*g(3,2) - g(1,2)*g(3,3)) / det_local
-          ! gamma_inv_c(1,3,i,j,k) = (g(1,2)*g(2,3) - g(1,3)*g(2,2)) / det_local
-          ! gamma_inv_c(2,1,i,j,k) = gamma_inv_c(1,2,i,j,k)
-          ! gamma_inv_c(2,2,i,j,k) = (g(1,1)*g(3,3) - g(1,3)*g(3,1)) / det_local
-          ! gamma_inv_c(2,3,i,j,k) = (g(1,2)*g(3,1) - g(1,1)*g(3,2)) / det_local
-          ! gamma_inv_c(3,1,i,j,k) = gamma_inv_c(1,3,i,j,k)
-          ! gamma_inv_c(3,2,i,j,k) = gamma_inv_c(2,3,i,j,k)
-          ! gamma_inv_c(3,3,i,j,k) = (g(1,1)*g(2,2) - g(1,2)*g(2,1)) / det_local
-
-          ! Raíz del determinante se mantiene pura y analítica
-          sqrt_gamma_c(i,j,k) = sqrt(det_local)
-          chris_c(:,:,:,i,j,k) = chris_local(:,:,:)
-          dg_c(:,:,:,i,j,k)    = dg_local(:,:,:)
-          dlna_c(:,i,j,k)      = dlna_local(:)
         end do
+
+        ! --- CÁLCULO DE LA INVERSA ESPACIAL (Regla de Cramer Exacta) ---
+        ! Usamos el det_local analítico puro para garantizar consistencia de bits.
+        ! gamma_inv_c(1,1,i,j) = (g(2,2)*g(3,3) - g(2,3)*g(3,2)) / det_local
+        ! gamma_inv_c(1,2,i,j) = (g(1,3)*g(3,2) - g(1,2)*g(3,3)) / det_local
+        ! gamma_inv_c(1,3,i,j) = (g(1,2)*g(2,3) - g(1,3)*g(2,2)) / det_local
+        ! gamma_inv_c(2,1,i,j) = gamma_inv_c(1,2,i,j)
+        ! gamma_inv_c(2,2,i,j) = (g(1,1)*g(3,3) - g(1,3)*g(3,1)) / det_local
+        ! gamma_inv_c(2,3,i,j) = (g(1,2)*g(3,1) - g(1,1)*g(3,2)) / det_local
+        ! gamma_inv_c(3,1,i,j) = gamma_inv_c(1,3,i,j)
+        ! gamma_inv_c(3,2,i,j) = gamma_inv_c(2,3,i,j)
+        ! gamma_inv_c(3,3,i,j) = (g(1,1)*g(2,2) - g(1,2)*g(2,1)) / det_local
+
+        ! Raíz del determinante se mantiene pura y analítica
+        sqrt_gamma_c(i,j) = sqrt(det_local)
+        chris_c(:,:,:,i,j) = chris_local(:,:,:)
+        dg_c(:,:,:,i,j)    = dg_local(:,:,:)
+        dlna_c(:,i,j)      = dlna_local(:)
       end do
     end do
     !$OMP END PARALLEL DO
@@ -328,17 +323,15 @@ contains
     ! ========================================================
     ! 2. MÉTRICA EN LAS INTERFACES X
     ! ========================================================
-    !$OMP PARALLEL DO PRIVATE(i, j, k, a, b, g, det_local) COLLAPSE(3)
-    do k = 1, nz
-      do j = 1, ny
-        do i = 1, nx+1
-          call calculate_metric(x_face(i-1), y(j), alpha=a, beta=b, gamma=g, det=det_local)
+    !$OMP PARALLEL DO PRIVATE(i, j, a, b, g, det_local) COLLAPSE(2)
+    do j = 1, ny
+      do i = 1, nx+1
+        call calculate_metric(x_face(i-1), y(j), alpha=a, beta=b, gamma=g, det=det_local)
 
-          alpha_f_x(i,j,k) = a
-          beta_f_x(:,i,j,k) = b(:)
-          gamma_f_x(:,:,i,j,k) = g(:,:)
-          sqrt_gamma_f_x(i,j,k) = sqrt(det_local)
-        end do
+        alpha_f_x(i,j) = a
+        beta_f_x(:,i,j) = b(:)
+        gamma_f_x(:,:,i,j) = g(:,:)
+        sqrt_gamma_f_x(i,j) = sqrt(det_local)
       end do
     end do
     !$OMP END PARALLEL DO
@@ -347,25 +340,23 @@ contains
     ! 3. MÉTRICA EN LAS INTERFACES Y
     ! ========================================================
     if (ny > 1) then
-      !$OMP PARALLEL DO PRIVATE(i, j, k, a, b, g, det_local) COLLAPSE(3)
-      do k = 1, nz
-        do j = 1, ny+1
-          do i = 1, nx
-            call calculate_metric(x(i), y_face(j-1), alpha=a, beta=b, gamma=g, det=det_local)
+      !$OMP PARALLEL DO PRIVATE(i, j, a, b, g, det_local) COLLAPSE(2)
+      do j = 1, ny+1
+        do i = 1, nx
+          call calculate_metric(x(i), y_face(j-1), alpha=a, beta=b, gamma=g, det=det_local)
 
-            alpha_f_y(i,j,k) = a
-            beta_f_y(:,i,j,k) = b(:)
-            gamma_f_y(:,:,i,j,k) = g(:,:)
-            if (is_polar_geometry(geom_type) .and. &
-                abs(sin(y_face(j-1))) <= 64.0d0*epsilon(1.0d0)) then
-              ! La cara polar colapsa a una línea: su elemento de área es cero.
-              ! Se fija exactamente para que el redondeo de sin(pi) no deje un
-              ! área espuria en el polo sur.
-              sqrt_gamma_f_y(i,j,k) = 0.0d0
-            else
-              sqrt_gamma_f_y(i,j,k) = sqrt(det_local)
-            end if
-          end do
+          alpha_f_y(i,j) = a
+          beta_f_y(:,i,j) = b(:)
+          gamma_f_y(:,:,i,j) = g(:,:)
+          if (is_polar_geometry(geom_type) .and. &
+              abs(sin(y_face(j-1))) <= 64.0d0*epsilon(1.0d0)) then
+            ! La cara polar colapsa a una línea: su elemento de área es cero.
+            ! Se fija exactamente para que el redondeo de sin(pi) no deje un
+            ! área espuria en el polo sur.
+            sqrt_gamma_f_y(i,j) = 0.0d0
+          else
+            sqrt_gamma_f_y(i,j) = sqrt(det_local)
+          end if
         end do
       end do
       !$OMP END PARALLEL DO
@@ -375,17 +366,15 @@ contains
     ! 4. MÉTRICA EN LAS INTERFACES Z
     ! ========================================================
     if (nz > 1) then
-      !$OMP PARALLEL DO PRIVATE(i, j, k, a, b, g, det_local) COLLAPSE(3)
-      do k = 1, nz+1
-        do j = 1, ny
-          do i = 1, nx
-            call calculate_metric(x(i), y(j), alpha=a, beta=b, gamma=g, det=det_local)
+      !$OMP PARALLEL DO PRIVATE(i, j, a, b, g, det_local) COLLAPSE(2)
+      do j = 1, ny
+        do i = 1, nx
+          call calculate_metric(x(i), y(j), alpha=a, beta=b, gamma=g, det=det_local)
 
-            alpha_f_z(i,j,k) = a
-            beta_f_z(:,i,j,k) = b(:)
-            gamma_f_z(:,:,i,j,k) = g(:,:)
-            sqrt_gamma_f_z(i,j,k) = sqrt(det_local)
-          end do
+          alpha_f_z(i,j) = a
+          beta_f_z(:,i,j) = b(:)
+          gamma_f_z(:,:,i,j) = g(:,:)
+          sqrt_gamma_f_z(i,j) = sqrt(det_local)
         end do
       end do
       !$OMP END PARALLEL DO
@@ -399,6 +388,8 @@ contains
   subroutine initialize_problem(parameter_file, check_only)
     character(len=*), intent(in) :: parameter_file
     logical, intent(in) :: check_only
+    real*8 :: torus_angular, torus_potential_in
+    logical :: torus_valid
 
     ! 1. CONFIGURACIÓN DEL PROBLEMA (Cada rutina define sus propios parámetros y geometría)
     select case(case_id)
@@ -431,14 +422,23 @@ contains
       call setup_offaxis_blast()
       print *, "9. Off-axis Blast Wave (2D GRHD) selected"
     case(10)
-      call setup_fishbone_moncrief_equatorial()
-      print *, "10. Fishbone-Moncrief Torus (2D Equatorial GRHD) selected"
+      call setup_font_daigne_equatorial()
+      print *, "10. Font-Daigne Torus (2D Equatorial GRHD) selected"
     case(11)
-      call setup_fishbone_moncrief_sagital()
-      print *, "11. Fishbone-Moncrief Torus (2D Sagital GRHD) selected"
+      call setup_font_daigne_sagital()
+      print *, "11. Font-Daigne Torus (2D Sagital GRHD) selected"
     case(12)
+      call setup_font_daigne()
+      print *, "12. Font-Daigne Torus (3D GRHD) selected"
+    case(13)
+      call setup_fishbone_moncrief_equatorial()
+      print *, '13. Fishbone-Moncrief equatorial (L constante) selected'
+    case(14)
+      call setup_fishbone_moncrief_sagittal()
+      print *, '14. Fishbone-Moncrief sagittal (L constante) selected'
+    case(15)
       call setup_fishbone_moncrief()
-      print *, "12. Fishbone-Moncrief Torus (3D GRHD) selected"
+      print *, '15. Fishbone-Moncrief 3D (L constante) selected'
     case default
       print *, "Invalid selection. Exiting."
       stop
@@ -450,6 +450,16 @@ contains
 
     ! 2. ASIGNACIÓN DE MÉTRICA
     call set_metric_type()
+
+    if (case_id>=10 .and. case_id<=12) then
+      call prepare_font_daigne(fd_inner_radius*bh_mass,fd_pressure_max_radius*bh_mass, &
+        torus_angular,torus_potential_in,torus_valid)
+      if (.not.torus_valid) error stop 'FD: incompatible radii/spin; no closed torus with the requested pressure maximum'
+    else if (case_id>=13 .and. case_id<=15) then
+      call prepare_fishbone_moncrief(fm_inner_radius*bh_mass,fm_pressure_max_radius*bh_mass, &
+        torus_angular,torus_potential_in,torus_valid)
+      if (.not.torus_valid) error stop 'FM: incompatible radii/spin; no closed torus with the requested pressure maximum'
+    end if
 
     ! Inicialización de constantes termodinámicas universales
     g1 = adb_idx / (adb_idx - 1.0d0)
@@ -738,8 +748,8 @@ contains
     output_folder = 'OffAxis'
   end subroutine setup_offaxis_blast
 
-  subroutine setup_fishbone_moncrief_equatorial()
-    case_name = 'FishMoncEqu'
+  subroutine setup_font_daigne_equatorial()
+    case_name = 'FontDaigneEqu'
     geom_type = 'Spheroidal'
     metric_type = 'Kerr-Schild'
     use_shock_sensor = .false.
@@ -751,9 +761,9 @@ contains
     adb_idx = 4.0d0 / 3.0d0
     bh_mass = 1.0d0
     a_spin = 0.9d0
-    fm_inner_radius = 6.25d0
-    fm_pressure_max_radius = 9.25d0
-    fm_polytropic_constant = 0.0015d0
+    fd_inner_radius = 6.25d0
+    fd_pressure_max_radius = 9.25d0
+    fd_polytropic_constant = 0.0015d0
 
     ! Caso original Ecuatorial (1D/2D en phi)
     nx = 400 ; r_min = 1.2d0 ; r_max = 40.0d0
@@ -764,12 +774,12 @@ contains
     CFL = 0.4d0
     save_interval = 10.0d0
 
-    output_prefix = 'FM_KS_a0.9d0'
-    output_folder = 'FM_KS_a0.9d0_data'
-  end subroutine setup_fishbone_moncrief_equatorial
+    output_prefix = 'FD_KS_a0.9d0'
+    output_folder = 'FD_KS_a0.9d0_data'
+  end subroutine setup_font_daigne_equatorial
 
-  subroutine setup_fishbone_moncrief_sagital()
-    case_name = 'FishMoncSag'
+  subroutine setup_font_daigne_sagital()
+    case_name = 'FontDaigneSag'
     geom_type = 'Spherical'
     metric_type = 'Eddington-Finkelstein'
     use_shock_sensor = .true.
@@ -779,9 +789,9 @@ contains
 
     adb_idx = 4.0d0 / 3.0d0
     bh_mass = 1.0d0
-    fm_inner_radius = 6.25d0
-    fm_pressure_max_radius = 9.25d0
-    fm_polytropic_constant = 0.0015d0
+    fd_inner_radius = 6.25d0
+    fd_pressure_max_radius = 9.25d0
+    fd_polytropic_constant = 0.0015d0
 
     nx = 400 ; r_min = 2.0d0 ; r_max = 200.0d0
     ny = 200 ; y_min = 0.0d0 ; y_max = pi      ! De Polo a Polo
@@ -791,12 +801,12 @@ contains
     CFL = 0.4d0
     save_interval = 1.0d0
 
-    output_prefix = 'FM_Sag'
-    output_folder = 'FishboneMoncrief_Sagital'
-  end subroutine setup_fishbone_moncrief_sagital
+    output_prefix = 'FD_Sag'
+    output_folder = 'FontDaigne_Sagital'
+  end subroutine setup_font_daigne_sagital
 
-  subroutine setup_fishbone_moncrief()
-    case_name = 'FishMonc3D'
+  subroutine setup_font_daigne()
+    case_name = 'FontDaigne3D'
     geom_type = 'Spherical'
     metric_type = 'Eddington-Finkelstein'
     use_shock_sensor = .true.
@@ -807,9 +817,9 @@ contains
 
     adb_idx = 4.0d0 / 3.0d0
     bh_mass = 1.0d0
-    fm_inner_radius = 6.0d0
-    fm_pressure_max_radius = 12.0d0
-    fm_polytropic_constant = 0.015d0
+    fd_inner_radius = 6.0d0
+    fd_pressure_max_radius = 12.0d0
+    fd_polytropic_constant = 0.015d0
 
     nx = 100 ; r_min = 1.0d0 ; r_max = 121.0d0
     ny = 100 ; y_min = 0.0d0 ; y_max = pi
@@ -819,8 +829,30 @@ contains
     CFL = 0.4d0
     save_interval = 1.0d0
 
-    output_prefix = 'FM_3D'
-    output_folder = 'FishboneMoncrief_3D'
+    output_prefix = 'FD_3D'
+    output_folder = 'FontDaigne_3D'
+  end subroutine setup_font_daigne
+
+  subroutine setup_fishbone_moncrief_equatorial()
+    call setup_font_daigne_equatorial()
+    case_name='FishMoncEqu'
+    fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=0.0015d0
+    output_prefix='FM_Equ';output_folder='FishboneMoncrief_Equatorial'
+  end subroutine setup_fishbone_moncrief_equatorial
+
+  subroutine setup_fishbone_moncrief_sagittal()
+    call setup_font_daigne_sagital()
+    case_name='FishMoncSag'
+    fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=0.0015d0
+    output_prefix='FM_Sag';output_folder='FishboneMoncrief_Sagittal'
+  end subroutine setup_fishbone_moncrief_sagittal
+
+  subroutine setup_fishbone_moncrief()
+    call setup_font_daigne()
+    case_name='FishMonc3D'
+    fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=0.0015d0
+    output_prefix='FM_3D';output_folder='FishboneMoncrief_3D'
   end subroutine setup_fishbone_moncrief
+
 
 end module initialization

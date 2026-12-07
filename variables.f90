@@ -62,49 +62,46 @@ module variables
 
     ! ==========================================================
     ! ARREGLOS DE ESTADO (HIDRODINÁMICA)
-    ! Layout SoA apto para GPU: [x, y, z, variable]. El primer índice espacial
+    ! Layout SoA: [x, y, z, variable]. El primer índice espacial
     ! es contiguo, por lo que hilos vecinos de un warp leen direcciones vecinas.
     ! ==========================================================
     real*8, allocatable :: u(:,:,:,:)       ! Estado conservativo paso 'n'
     real*8, allocatable :: up(:,:,:,:)      ! Estado intermedio/final paso 'n+1'
-    real*8, allocatable :: s(:,:,:,:)       ! Términos fuente
     real*8, allocatable :: rhs(:,:,:,:)     ! Lado Derecho (RHS)
     real*8, allocatable :: p(:,:,:,:)       ! Variables Primitivas
 
     ! ==========================================================
     ! ARREGLOS DE MÉTRICA PRE-CALCULADA (CACHÉ 3+1)
     ! ==========================================================
+    ! Las métricas implementadas dependen sólo de x e y.
     ! 1. Evaluados en los CENTROS celulares (Para fuentes y conversión U -> P)
-    real*8, allocatable :: alpha_c(:,:,:)           ! Lapse function
-    real*8, allocatable :: beta_c(:,:,:,:)          ! Shift vector [1:3, x, y, z]
-    real*8, allocatable :: gamma_c(:,:,:,:,:)       ! Métrica espacial [1:3, 1:3, x, y, z]
-    real*8, allocatable :: gamma_inv_c(:,:,:,:,:)   ! Inversa métrica espacial [1:3, 1:3, x, y, z]
-    real*8, allocatable :: gmunu_c(:,:,:,:,:)       ! Inversa métrica espacio-temporal
-    real*8, allocatable :: sqrt_gamma_c(:,:,:)      ! Raíz del determinante
-    real*8, allocatable :: chris_c(:,:,:,:,:,:)     ! Símbolos de Christoffel (0:3, 0:3, 0:3, x, y, z)
-    real*8, allocatable :: dg_c(:,:,:,:,:,:)        ! Derivadas de la métrica (0:3, 0:3, 1:3, x, y, z)
-    real*8, allocatable :: dlna_c(:,:,:,:)          ! Derivada del logaritmo del lapso (0:3, x, y, z)
+    real*8, allocatable :: alpha_c(:,:)           ! Lapse function
+    real*8, allocatable :: beta_c(:,:,:)          ! Shift vector [1:3, x, y]
+    real*8, allocatable :: gamma_c(:,:,:,:)       ! Métrica espacial [1:3, 1:3, x, y]
+    real*8, allocatable :: gamma_inv_c(:,:,:,:)   ! Inversa métrica espacial [1:3, 1:3, x, y]
+    real*8, allocatable :: gmunu_c(:,:,:,:)       ! Inversa métrica espacio-temporal
+    real*8, allocatable :: sqrt_gamma_c(:,:)      ! Raíz del determinante
+    real*8, allocatable :: chris_c(:,:,:,:,:)     ! Símbolos de Christoffel (0:3, 0:3, 0:3, x, y)
+    real*8, allocatable :: dg_c(:,:,:,:,:)        ! Derivadas de la métrica (0:3, 0:3, 1:3, x, y)
+    real*8, allocatable :: dlna_c(:,:,:)          ! Derivada del logaritmo del lapso (0:3, x, y)
 
     ! 2. Evaluados en las INTERFACES X (Para flujos F^x)
-    real*8, allocatable :: alpha_f_x(:,:,:)
-    real*8, allocatable :: beta_f_x(:,:,:,:)
-    real*8, allocatable :: gamma_f_x(:,:,:,:,:)
-    real*8, allocatable :: gmunu_f_x(:,:,:,:,:)
-    real*8, allocatable :: sqrt_gamma_f_x(:,:,:)
+    real*8, allocatable :: alpha_f_x(:,:)
+    real*8, allocatable :: beta_f_x(:,:,:)
+    real*8, allocatable :: gamma_f_x(:,:,:,:)
+    real*8, allocatable :: sqrt_gamma_f_x(:,:)
 
     ! 3. Evaluados en las INTERFACES Y (Para flujos F^y)
-    real*8, allocatable :: alpha_f_y(:,:,:)
-    real*8, allocatable :: beta_f_y(:,:,:,:)
-    real*8, allocatable :: gamma_f_y(:,:,:,:,:)
-    real*8, allocatable :: gmunu_f_y(:,:,:,:,:)
-    real*8, allocatable :: sqrt_gamma_f_y(:,:,:)
+    real*8, allocatable :: alpha_f_y(:,:)
+    real*8, allocatable :: beta_f_y(:,:,:)
+    real*8, allocatable :: gamma_f_y(:,:,:,:)
+    real*8, allocatable :: sqrt_gamma_f_y(:,:)
 
     ! 4. Evaluados en las INTERFACES Z (Para flujos F^z)
-    real*8, allocatable :: alpha_f_z(:,:,:)
-    real*8, allocatable :: beta_f_z(:,:,:,:)
-    real*8, allocatable :: gamma_f_z(:,:,:,:,:)
-    real*8, allocatable :: gmunu_f_z(:,:,:,:,:)
-    real*8, allocatable :: sqrt_gamma_f_z(:,:,:)
+    real*8, allocatable :: alpha_f_z(:,:)
+    real*8, allocatable :: beta_f_z(:,:,:)
+    real*8, allocatable :: gamma_f_z(:,:,:,:)
+    real*8, allocatable :: sqrt_gamma_f_z(:,:)
 
     ! ==========================================================
     ! DIRECCIONES DE BARRIDO (Dimensional Splitting)
@@ -141,19 +138,12 @@ module variables
     real*8, parameter :: SENSOR_DEFAULTS(7) = [0.40d0,0.15d0,0.80d0,0.50d0,10.0d0,10.0d0,100.0d0]
     real*8 :: shock_sensor_thresholds(7) = SENSOR_DEFAULTS
 
-    ! Banderas numéricas para los kernels. Evitan comparar cadenas y usar
-    ! punteros a procedimientos dentro del dispositivo OpenACC.
     logical :: use_srhd_wavespeeds = .false.
     logical :: flat_cartesian_sources = .false.
     logical :: curved_metric = .true.
     logical :: cylindrical_geometry = .false.
     logical :: polar_geometry = .false.
 
-#ifdef USE_OPENACC
-    logical, parameter :: accelerator_enabled = .true.
-#else
-    logical, parameter :: accelerator_enabled = .false.
-#endif
 
     logical :: do_mdot_extraction = .false.      ! Extracción de tasa de acreción
     logical :: do_gw_extraction = .false.        ! Extracción de ondas gravitacionales
@@ -172,7 +162,7 @@ module variables
     integer(int64) :: numerical_events(NUM_EVENT_COUNT)=0_int64
     real*8 :: numerical_delta_u(neq)=0.0d0
 
-    ! Control reproducible de perturbaciones para toros de Fishbone--Moncrief.
+    ! Control reproducible de perturbaciones para toros de Font--Daigne.
     integer, parameter :: PERT_NONE = 0
     integer, parameter :: PERT_PRESSURE_NOISE = 1
     integer, parameter :: PERT_DENSITY_NOISE = 2
@@ -252,9 +242,14 @@ module variables
     real*8 :: offaxis_density_amplitude = 1.0d0
     real*8 :: offaxis_pressure_amplitude = 1.0d0
 
-    ! Fishbone--Moncrief: radios expresados en unidades de la masa M.
-    real*8 :: fm_inner_radius = 6.25d0
-    real*8 :: fm_pressure_max_radius = 9.25d0
+    ! Font--Daigne (ell=-u_phi/u_t constante): radios en unidades de M.
+    real*8 :: fd_inner_radius = 6.25d0
+    real*8 :: fd_pressure_max_radius = 9.25d0
+    real*8 :: fd_polytropic_constant = 0.0015d0
+
+    ! Fishbone--Moncrief (L=u_phi*u^t constante), independiente del FD.
+    real*8 :: fm_inner_radius = 8.0d0
+    real*8 :: fm_pressure_max_radius = 12.0d0
     real*8 :: fm_polytropic_constant = 0.0015d0
 
     ! ==========================================================
@@ -303,22 +298,8 @@ module variables
     real*8 :: checkpoint_interval = 100.0d0
     real*8 :: next_checkpoint
     logical :: do_restart = .false.
-    character(len=100) :: restart_file = 'FishboneMoncrief_Equatorial_test/checkpoint_weno5_hlle_08800.rst'
+    character(len=100) :: restart_file = 'FontDaigne_Equatorial_test/checkpoint_weno5_hlle_08800.rst'
 
-    ! Símbolos de módulo visibles desde rutinas `!$acc routine`. La memoria
-    ! real se crea y puebla después de conocer la malla, en accelerator.f90.
-    !$acc declare create(nx,ny,nz,nghost,dx,dy,dz,adb_idx,g1,rho_floor,p_floor)
-    !$acc declare create(rec_method_id,tvd_limiter_id,riemann_solver_id,use_shock_sensor)
-    !$acc declare create(use_srhd_wavespeeds,flat_cartesian_sources,curved_metric)
-    !$acc declare create(cylindrical_geometry,polar_geometry,case_id)
-    !$acc declare create(jet_ambient_density,jet_ambient_pressure,jet_ambient_velocity)
-    !$acc declare create(jet_nozzle_radius,jet_density,jet_pressure,jet_velocity)
-    !$acc declare create(x,y,z,x_face,y_face,z_face,u,up,p,rhs,michel_injector)
-    !$acc declare create(alpha_c,beta_c,gamma_c,gamma_inv_c,gmunu_c,sqrt_gamma_c)
-    !$acc declare create(chris_c,dg_c,dlna_c)
-    !$acc declare create(alpha_f_x,beta_f_x,gamma_f_x,sqrt_gamma_f_x)
-    !$acc declare create(alpha_f_y,beta_f_y,gamma_f_y,sqrt_gamma_f_y)
-    !$acc declare create(alpha_f_z,beta_f_z,gamma_f_z,sqrt_gamma_f_z)
 
 contains
 

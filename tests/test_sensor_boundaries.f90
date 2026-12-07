@@ -27,8 +27,8 @@ program test_sensor_boundaries
       do sensor=0,1
         use_shock_sensor=sensor == 1
         call choose_numerical_architecture()
-        if ((use_shock_sensor .and. method /= REC_GODUNOV) .or. accelerator_enabled) then
-          if (nghost < 3) error stop 'sensor/device needs three filled ghost layers'
+        if (use_shock_sensor .and. method /= REC_GODUNOV) then
+          if (nghost < 3) error stop 'sensor needs three filled ghost layers'
         end if
         allocate(state(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
         allocate(line(neq,-nghost:nx+nghost),left(neq,0:nx),right(neq,0:nx))

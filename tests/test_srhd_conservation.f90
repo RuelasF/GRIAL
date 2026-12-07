@@ -12,10 +12,6 @@ program test_srhd_conservation
   real*8 :: initial(neq),current(neq),expected(neq),reconverted(neq),v(3),w,h
   real*8 :: max_drift,max_residual,scale
 
-  if (accelerator_enabled) then
-    print *, 'SRHD CONSERVATION TESTS SKIPPED: CPU reference integration'
-    stop
-  end if
   open(newunit=unit_file,file='tests/srhd_conservation_test.par',status='replace')
   write(unit_file,'(A)') 'problem = convergence','nx = 64','ny = 1','nz = 1', &
     'reconstruction = mp5','riemann_solver = hlle','shock_sensor = true', &

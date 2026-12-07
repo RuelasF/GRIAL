@@ -37,7 +37,7 @@ contains
   subroutine initialize_radial_mass_output()
     integer :: unit_file
     character(len=512) :: path
-    do_radial_mass_budget = do_numerical_diagnostics .and. .not. accelerator_enabled .and. &
+    do_radial_mass_budget = do_numerical_diagnostics .and. &
       trim(case_name) == 'MichelA' .and. ny == 1 .and. nz == 1
     if (.not. do_radial_mass_budget) return
     radial_mass_initial = sum(up(:,:,:,eq_de))*dx*dy*dz
@@ -509,7 +509,7 @@ contains
     do k = 1, nz
       do j = 1, ny
         do i = 1, nx
-          var_buffer(i, j, k) = alpha_c(i, j, k)
+          var_buffer(i, j, k) = alpha_c(i, j)
         end do
       end do
     end do
@@ -521,7 +521,7 @@ contains
     do k = 1, nz
       do j = 1, ny
         do i = 1, nx
-          var_buffer(i, j, k) = beta_c(1, i, j, k)
+          var_buffer(i, j, k) = beta_c(1, i, j)
           if (use_log_r) var_buffer(i, j, k) = var_buffer(i, j, k) * exp(x(i))
         end do
       end do
@@ -557,7 +557,7 @@ contains
     real*8, intent(in) :: current_time
     integer :: unit_file, io_status
     character(len=512) :: file_name
-    character(len=12), parameter :: checkpoint_magic = 'GRHDCP_V6'
+    character(len=12), parameter :: checkpoint_magic = 'GRHDCP_V7'
 
     write(file_name, '(A, "/checkpoint_", A, "_step_", I9.9, ".rst")') &
       trim(output_folder), trim(scheme_name), step_num
@@ -591,7 +591,7 @@ contains
       ! versión que el estado se almacena como [x,y,z,variable].
       ! fronteras. Son necesarios para reinicios reproducibles de Jet, Michel
       ! y Dust, y para documentar exactamente cualquier otro caso.
-      call write_checkpoint_initial_parameters(unit_file)
+      call write_checkpoint_initial_parameters(unit_file,.true.)
 
       ! Estado reproducible de la perturbación y frecuencia de diagnóstico
       write(unit_file) apply_perturbation, perturbation_applied
@@ -615,13 +615,14 @@ contains
   subroutine read_checkpoint_metadata(unit_file)
     integer, intent(in) :: unit_file
     integer :: io_status
-    logical :: is_v2, is_v3, is_v4, is_v5, is_v6, is_versioned
+    logical :: is_v2, is_v3, is_v4, is_v5, is_v6, is_v7, is_versioned
     character(len=12) :: checkpoint_magic
     character(len=12), parameter :: checkpoint_magic_v2 = 'GRHDCP_V2'
     character(len=12), parameter :: checkpoint_magic_v3 = 'GRHDCP_V3'
     character(len=12), parameter :: checkpoint_magic_v4 = 'GRHDCP_V4'
     character(len=12), parameter :: checkpoint_magic_v5 = 'GRHDCP_V5'
     character(len=12), parameter :: checkpoint_magic_v6 = 'GRHDCP_V6'
+    character(len=12), parameter :: checkpoint_magic_v7 = 'GRHDCP_V7'
 
     read(unit_file, iostat=io_status) checkpoint_magic
     is_v2 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v2)
@@ -629,8 +630,9 @@ contains
     is_v4 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v4)
     is_v5 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v5)
     is_v6 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v6)
-    is_versioned = is_v2 .or. is_v3 .or. is_v4 .or. is_v5 .or. is_v6
-    checkpoint_uses_soa_layout = is_v5 .or. is_v6
+    is_v7 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v7)
+    is_versioned = is_v2 .or. is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. is_v7
+    checkpoint_uses_soa_layout = is_v5 .or. is_v6 .or. is_v7
     if (.not. is_versioned) rewind(unit_file)
 
     ! Topología de malla
@@ -647,7 +649,7 @@ contains
       a_spin = 0.0d0
       print *, 'WARNING: legacy checkpoint has no Kerr spin; assuming a = 0.'
     end if
-    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6) then
+    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. is_v7) then
       read(unit_file) use_log_r, use_shock_sensor, do_gw_extraction, &
                       do_mdot_extraction, do_ppi_diagnostics
     else
@@ -662,15 +664,24 @@ contains
 
     ! Eschemas
     read(unit_file) case_id, case_name, scheme_name
+    ! IDs historicos 10--12 siempre representan FD, incluso con nombre FM antiguo.
+    select case(case_id)
+    case(10); case_name='FontDaigneEqu'
+    case(11); case_name='FontDaigneSag'
+    case(12); case_name='FontDaigne3D'
+    case(13:15)
+      if (.not.is_v7) error stop 'FM requires a V7 checkpoint with separate FD/FM parameters'
+    end select
+
     read(unit_file) rec_method_id, tvd_limiter_id, riemann_solver_id
 
-    if (is_v4 .or. is_v5 .or. is_v6) then
-      call read_checkpoint_initial_parameters(unit_file)
+    if (is_v4 .or. is_v5 .or. is_v6 .or. is_v7) then
+      call read_checkpoint_initial_parameters(unit_file,is_v7)
     else if (case_id == 5 .or. case_id == 7 .or. case_id == 8) then
       write(*,'(A)') 'WARNING: legacy checkpoint lacks case-specific boundary parameters; using defaults.'
     end if
 
-    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6) then
+    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. is_v7) then
       read(unit_file) apply_perturbation, perturbation_applied
       read(unit_file) perturbation_type, perturbation_seed, diagnostic_stride
       read(unit_file) perturbation_time, perturbation_amplitude, perturbation_mode
@@ -678,7 +689,7 @@ contains
       perturbation_applied = .false.
     end if
     shock_sensor_thresholds = SENSOR_DEFAULTS
-    if (is_v6) read(unit_file) shock_sensor_thresholds
+    if (is_v6 .or. is_v7) read(unit_file) shock_sensor_thresholds
   end subroutine read_checkpoint_metadata
 
   subroutine read_checkpoint_state(unit_file, step_num, current_time)
@@ -711,8 +722,9 @@ contains
     end if
   end subroutine read_checkpoint_state
 
-  subroutine write_checkpoint_initial_parameters(unit_file)
+  subroutine write_checkpoint_initial_parameters(unit_file,include_fm)
     integer, intent(in) :: unit_file
+    logical, intent(in), optional :: include_fm
 
     write(unit_file) sod_interface, sod_rho_left, sod_rho_right, &
       sod_pressure_left, sod_pressure_right
@@ -733,13 +745,20 @@ contains
     write(unit_file) offaxis_radial_center, offaxis_phi_center, offaxis_width, &
       offaxis_background_density, offaxis_background_pressure, &
       offaxis_density_amplitude, offaxis_pressure_amplitude
-    write(unit_file) fm_inner_radius, fm_pressure_max_radius, &
-      fm_polytropic_constant
+    write(unit_file) fd_inner_radius, fd_pressure_max_radius, &
+      fd_polytropic_constant
+
+    if (present(include_fm)) then
+      if (include_fm) then
+        write(unit_file) fm_inner_radius,fm_pressure_max_radius,fm_polytropic_constant
+      end if
+    end if
   end subroutine write_checkpoint_initial_parameters
 
 
-  subroutine read_checkpoint_initial_parameters(unit_file)
+  subroutine read_checkpoint_initial_parameters(unit_file,include_fm)
     integer, intent(in) :: unit_file
+    logical, intent(in), optional :: include_fm
 
     read(unit_file) sod_interface, sod_rho_left, sod_rho_right, &
       sod_pressure_left, sod_pressure_right
@@ -760,8 +779,15 @@ contains
     read(unit_file) offaxis_radial_center, offaxis_phi_center, offaxis_width, &
       offaxis_background_density, offaxis_background_pressure, &
       offaxis_density_amplitude, offaxis_pressure_amplitude
-    read(unit_file) fm_inner_radius, fm_pressure_max_radius, &
-      fm_polytropic_constant
+    read(unit_file) fd_inner_radius, fd_pressure_max_radius, &
+      fd_polytropic_constant
+
+    fm_inner_radius=8.0d0;fm_pressure_max_radius=12.0d0;fm_polytropic_constant=0.0015d0
+    if (present(include_fm)) then
+      if (include_fm) then
+        read(unit_file) fm_inner_radius,fm_pressure_max_radius,fm_polytropic_constant
+      end if
+    end if
   end subroutine read_checkpoint_initial_parameters
 
 
@@ -828,9 +854,17 @@ contains
       call manifest_real(unit_file, 'offaxis_density_amplitude', offaxis_density_amplitude)
       call manifest_real(unit_file, 'offaxis_pressure_amplitude', offaxis_pressure_amplitude)
     case(10:12)
-      call manifest_real(unit_file, 'fm_inner_radius', fm_inner_radius)
-      call manifest_real(unit_file, 'fm_pressure_max_radius', fm_pressure_max_radius)
-      call manifest_real(unit_file, 'fm_polytropic_constant', fm_polytropic_constant)
+      write(unit_file,'(A)') 'torus_model=FD'
+      write(unit_file,'(A)') 'torus_rotation_law=constant_minus_u_phi_over_u_t'
+      call manifest_real(unit_file, 'fd_inner_radius', fd_inner_radius)
+      call manifest_real(unit_file, 'fd_pressure_max_radius', fd_pressure_max_radius)
+      call manifest_real(unit_file, 'fd_polytropic_constant', fd_polytropic_constant)
+    case(13:15)
+      write(unit_file,'(A)') 'torus_model=FM'
+      write(unit_file,'(A)') 'torus_rotation_law=constant_u_phi_times_u_t_contravariant'
+      call manifest_real(unit_file,'fm_inner_radius',fm_inner_radius)
+      call manifest_real(unit_file,'fm_pressure_max_radius',fm_pressure_max_radius)
+      call manifest_real(unit_file,'fm_polytropic_constant',fm_polytropic_constant)
     end select
   end subroutine write_initial_parameters_manifest
 
@@ -1011,8 +1045,8 @@ contains
           end if
           if (rho <= 0.0d0 .and. pres <= 0.0d0) cycle
 
-          alpha = alpha_c(i,j,k)
-          beta = beta_c(:,i,j,k)
+          alpha = alpha_c(i,j)
+          beta = beta_c(:,i,j)
           eulerian_velocity = p(i,j,k,eq_vx:eq_vz)
           call gw_cartesian_kinematics(r, th, phi, geometry_spin, alpha, beta, &
                                        eulerian_velocity, use_log_r, position, &
@@ -1076,8 +1110,8 @@ contains
     do k = 1, nz
       do j = 1, ny
         ! call calculate_metric(x(idx_probe), y(j), alpha=alpha, beta=beta)
-        alpha = alpha_c(idx_probe, j, k)
-        beta(:) = beta_c(:, idx_probe, j, k)
+        alpha = alpha_c(idx_probe, j)
+        beta(:) = beta_c(:, idx_probe, j)
 
         v_eff = alpha * p(idx_probe,j,k,eq_vx) - beta(1)
 
@@ -1190,7 +1224,7 @@ contains
           v_sq = 0.0d0
           do ii = 1, 3
             do jj = 1, 3
-              v_sq = v_sq + gamma_c(ii, jj, i, j, k) * &
+              v_sq = v_sq + gamma_c(ii, jj, i, j) * &
                      p(i,j,k,eq_vx + ii - 1) * p(i,j,k,eq_vx + jj - 1)
             end do
           end do

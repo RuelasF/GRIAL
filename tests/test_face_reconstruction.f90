@@ -1,4 +1,4 @@
-program test_accelerator_reconstruction
+program test_face_reconstruction
   use variables
   use reconstruction
   implicit none
@@ -59,8 +59,8 @@ program test_accelerator_reconstruction
   end do
 
   if (failures /= 0) then
-    write(*,'(A,I0)') 'ACCELERATOR RECONSTRUCTION TESTS FAILED: ',failures
+    write(*,'(A,I0)') 'FACE RECONSTRUCTION TESTS FAILED: ',failures
     error stop 1
   end if
-  write(*,'(A)') 'ACCELERATOR RECONSTRUCTION TESTS PASSED'
-end program test_accelerator_reconstruction
+  write(*,'(A)') 'FACE RECONSTRUCTION TESTS PASSED'
+end program test_face_reconstruction

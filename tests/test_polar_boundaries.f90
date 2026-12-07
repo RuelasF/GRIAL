@@ -3,7 +3,7 @@ program test_polar_boundaries
   use conditions
   implicit none
 
-  real*8, allocatable :: q(:,:,:,:), q_acc(:,:,:,:)
+  real*8, allocatable :: q(:,:,:,:), q_fm(:,:,:,:)
   integer :: failures
 
   failures = 0
@@ -13,38 +13,40 @@ program test_polar_boundaries
   nz = 6
   rho_floor = 1.0d-10
   p_floor = 1.0d-13
-  case_name = 'FishMonc3D'
+  case_name = 'FontDaigne3D'
   case_id = 12
 
   allocate(q(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
-  allocate(q_acc(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
-  allocate(alpha_c(nx,ny,nz), beta_c(3,nx,ny,nz))
+  allocate(q_fm(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
+  allocate(alpha_c(nx,ny), beta_c(3,nx,ny))
   alpha_c = 1.0d0
   beta_c = 0.0d0
   call fill_interior(q)
-  q_acc=q
   call set_boundary_conditions(q)
-  call set_boundary_conditions_accelerator(q_acc)
-  call assert_state('3D accelerator boundary',q_acc,q,failures)
   call check_three_dimensional_poles(q, failures)
-  deallocate(q,q_acc,alpha_c,beta_c)
+  case_id=15;case_name='FishMonc3D'
+  call fill_interior(q_fm)
+  call set_boundary_conditions(q_fm)
+  call assert_state('FM 3D CPU boundary matches FD geometry',q_fm,q,failures)
+  deallocate(q,q_fm,alpha_c,beta_c)
 
   ny = 4
   nz = 1
-  case_name = 'FishMoncSag'
+  case_name = 'FontDaigneSag'
   case_id = 11
   allocate(q(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
-  allocate(q_acc(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
-  allocate(alpha_c(nx,ny,nz), beta_c(3,nx,ny,nz))
+  allocate(q_fm(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq))
+  allocate(alpha_c(nx,ny), beta_c(3,nx,ny))
   alpha_c = 1.0d0
   beta_c = 0.0d0
   call fill_interior(q)
-  q_acc=q
   call set_boundary_conditions(q)
-  call set_boundary_conditions_accelerator(q_acc)
-  call assert_state('sagittal accelerator boundary',q_acc,q,failures)
   call check_axisymmetric_poles(q, failures)
-  deallocate(q,q_acc,alpha_c,beta_c)
+  case_id=14;case_name='FishMoncSag'
+  call fill_interior(q_fm)
+  call set_boundary_conditions(q_fm)
+  call assert_state('FM sagittal CPU boundary matches FD geometry',q_fm,q,failures)
+  deallocate(q,q_fm,alpha_c,beta_c)
 
   if (failures /= 0) then
     write(*,'(A,I0)') 'POLAR BOUNDARY TESTS FAILED: ', failures

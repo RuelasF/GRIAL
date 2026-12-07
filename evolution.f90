@@ -17,32 +17,21 @@ module evolution
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
-  public :: calc_rhs, update_adaptive_dt, initialize_rhs_accelerator, finalize_rhs_accelerator
-  public :: calc_rhs_cpu, calc_rhs_accelerator
+  public :: calc_rhs, calc_rhs_cpu, update_adaptive_dt
 
-  real*8, allocatable :: qlx(:,:,:,:), qrx(:,:,:,:), fluxx(:,:,:,:)
-  real*8, allocatable :: qly(:,:,:,:), qry(:,:,:,:), fluxy(:,:,:,:)
-  real*8, allocatable :: qlz(:,:,:,:), qrz(:,:,:,:), fluxz(:,:,:,:)
+  interface calc_rhs
+    module procedure calc_rhs_cpu
+  end interface
 
 contains
 
-  subroutine calc_rhs(p_in, rhs_out)
-    real*8, intent(in)  :: p_in(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq)
-    real*8, intent(out) :: rhs_out(1:nx,1:ny,1:nz,neq)
-
-    if (accelerator_enabled) then
-      call calc_rhs_accelerator(p_in,rhs_out)
-    else
-      call calc_rhs_cpu(p_in,rhs_out)
-    end if
-  end subroutine calc_rhs
 
   ! ===================================================================================
   ! ENSAMBLADOR DEL LADO DERECHO (RHS) Y ESTABILIDAD NUMÉRICA
   ! ===================================================================================
 
   ! Subrutina: calc_rhs
-  ! Ensambla el lado derecho (RHS) de las ecuaciones de Navier-Stokes Relativistas:
+  ! Ensambla el lado derecho (RHS) de las ecuaciones de Euler Relativistas:
   subroutine calc_rhs_cpu(p_in, rhs_out)
     use variables
     implicit none
@@ -90,10 +79,10 @@ contains
             flux_strip(:,i) = 0.0d0
           else
             ! Leer de la caché de la interfaz X (índice de cara i -> caché i+1).
-            a    = alpha_f_x(i+1, j, k)
-            b(:) = beta_f_x(:, i+1, j, k)
-            g(:,:) = gamma_f_x(:, :, i+1, j, k)
-            sqg  = sqrt_gamma_f_x(i+1, j, k)
+            a    = alpha_f_x(i+1, j)
+            b(:) = beta_f_x(:, i+1, j)
+            g(:,:) = gamma_f_x(:, :, i+1, j)
+            sqg  = sqrt_gamma_f_x(i+1, j)
 
             call resolve_riemann_problem(q_L_strip(:,i), q_R_strip(:,i), &
                                          DIR_X, a, b, g, sqg, flux_strip(:,i))
@@ -150,10 +139,10 @@ contains
                 abs(sin(y_face(j))) <= 64.0d0*epsilon(1.0d0)) then
               flux_strip(:,j) = 0.0d0
             else
-              a      = alpha_f_y(i, j+1, k)
-              b(:)   = beta_f_y(:, i, j+1, k)
-              g(:,:) = gamma_f_y(:, :, i, j+1, k)
-              sqg    = sqrt_gamma_f_y(i, j+1, k)
+              a      = alpha_f_y(i, j+1)
+              b(:)   = beta_f_y(:, i, j+1)
+              g(:,:) = gamma_f_y(:, :, i, j+1)
+              sqg    = sqrt_gamma_f_y(i, j+1)
 
               call resolve_riemann_problem(q_L_strip(:,j), q_R_strip(:,j), &
                                            DIR_Y, a, b, g, sqg, flux_strip(:,j))
@@ -197,10 +186,10 @@ contains
 
           ! C. Cálculo de Flujos
           do k = 0, nz
-            a    = alpha_f_z(i, j, k+1)
-            b(:) = beta_f_z(:, i, j, k+1)
-            g(:,:) = gamma_f_z(:, :, i, j, k+1)
-            sqg  = sqrt_gamma_f_z(i, j, k+1)
+            a    = alpha_f_z(i, j)
+            b(:) = beta_f_z(:, i, j)
+            g(:,:) = gamma_f_z(:, :, i, j)
+            sqg  = sqrt_gamma_f_z(i, j)
 
             call resolve_riemann_problem(q_L_strip(:,k), q_R_strip(:,k), DIR_Z, a, b, g, sqg, flux_strip(:,k))
           end do
@@ -219,269 +208,10 @@ contains
 
   end subroutine calc_rhs_cpu
 
-  subroutine initialize_rhs_accelerator(force_for_test)
-    logical, intent(in), optional :: force_for_test
-    logical :: force
-    force=.false.
-    if (present(force_for_test)) force=force_for_test
-    if (.not. accelerator_enabled .and. .not. force) return
-
-    allocate(qlx(0:nx,1:ny,1:nz,neq),qrx(0:nx,1:ny,1:nz,neq), &
-             fluxx(0:nx,1:ny,1:nz,neq))
-    !$acc enter data create(qlx,qrx,fluxx)
-    if (ny > 1) then
-      allocate(qly(1:nx,0:ny,1:nz,neq),qry(1:nx,0:ny,1:nz,neq), &
-               fluxy(1:nx,0:ny,1:nz,neq))
-      !$acc enter data create(qly,qry,fluxy)
-    end if
-    if (nz > 1) then
-      allocate(qlz(1:nx,1:ny,0:nz,neq),qrz(1:nx,1:ny,0:nz,neq), &
-               fluxz(1:nx,1:ny,0:nz,neq))
-      !$acc enter data create(qlz,qrz,fluxz)
-    end if
-  end subroutine initialize_rhs_accelerator
-
-  subroutine finalize_rhs_accelerator(force_for_test)
-    logical, intent(in), optional :: force_for_test
-    logical :: force
-    force=.false.
-    if (present(force_for_test)) force=force_for_test
-    if (.not. accelerator_enabled .and. .not. force) return
-    if (allocated(qlx)) then
-      !$acc exit data delete(qlx,qrx,fluxx)
-      deallocate(qlx,qrx,fluxx)
-    end if
-    if (allocated(qly)) then
-      !$acc exit data delete(qly,qry,fluxy)
-      deallocate(qly,qry,fluxy)
-    end if
-    if (allocated(qlz)) then
-      !$acc exit data delete(qlz,qrz,fluxz)
-      deallocate(qlz,qrz,fluxz)
-    end if
-  end subroutine finalize_rhs_accelerator
-
-  ! Backend por caras: cada iteración reconstruye y resuelve una interfaz.
-  ! No hay arreglos de longitud nx/ny/nz privados por hilo, como en OpenMP.
-  subroutine calc_rhs_accelerator(p_in,rhs_out)
-    real*8, intent(in)  :: p_in(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq)
-    real*8, intent(out) :: rhs_out(1:nx,1:ny,1:nz,neq)
-    integer :: i,j,k,m,offset
-    real*8 :: stencil(neq,-2:3),q_left(neq),q_right(neq)
-    real*8 :: alpha,beta(3),g(3,3),sqg,src_term(neq),flux_local(neq)
-
-    !$acc parallel loop collapse(3) gang vector present(p_in,qlx,qrx) &
-    !$acc& private(stencil,q_left,q_right)
-    do k=1,nz
-      do j=1,ny
-        do i=0,nx
-          do offset=-2,2
-            do m=1,neq
-              stencil(m,offset)=p_in(i+offset,j,k,m)
-            end do
-          end do
-          if (rec_method_id == REC_MP5 .or. rec_method_id == REC_WENO5 .or. &
-              (use_shock_sensor .and. rec_method_id /= REC_GODUNOV)) then
-            do m=1,neq
-              stencil(m,3)=p_in(i+3,j,k,m)
-            end do
-          else
-            stencil(:,3)=0.0d0
-          end if
-          call reconstruct_face_state(stencil,i,nx,DIR_X,rec_method_id,tvd_limiter_id, &
-               use_shock_sensor,curved_metric,rho_floor,p_floor,q_left,q_right,shock_sensor_thresholds)
-          do m=1,neq
-            qlx(i,j,k,m)=q_left(m)
-            qrx(i,j,k,m)=q_right(m)
-          end do
-        end do
-      end do
-    end do
-    !$acc end parallel loop
-
-    !$acc parallel loop collapse(3) gang vector present(qlx,qrx,fluxx,alpha_f_x,beta_f_x,gamma_f_x,sqrt_gamma_f_x,x_face) &
-    !$acc& private(q_left,q_right,alpha,beta,g,sqg,flux_local)
-    do k=1,nz
-      do j=1,ny
-        do i=0,nx
-          if (cylindrical_geometry .and. abs(x_face(i)) <= 64.0d0*epsilon(1.0d0)) then
-            flux_local=0.0d0
-          else
-            do m=1,neq
-              q_left(m)=qlx(i,j,k,m)
-              q_right(m)=qrx(i,j,k,m)
-            end do
-            alpha=alpha_f_x(i+1,j,k)
-            beta=beta_f_x(:,i+1,j,k)
-            g=gamma_f_x(:,:,i+1,j,k)
-            sqg=sqrt_gamma_f_x(i+1,j,k)
-            call resolve_riemann_problem(q_left,q_right,DIR_X,alpha,beta,g,sqg,flux_local)
-          end if
-          do m=1,neq
-            fluxx(i,j,k,m)=flux_local(m)
-          end do
-        end do
-      end do
-    end do
-    !$acc end parallel loop
-
-    !$acc parallel loop collapse(3) gang vector &
-    !$acc& present(p_in,rhs_out,fluxx,alpha_c,beta_c,gamma_c,gmunu_c) &
-    !$acc& present(sqrt_gamma_c,chris_c,dg_c,dlna_c) private(q_left,src_term)
-    do k=1,nz
-      do j=1,ny
-        do i=1,nx
-          do m=1,neq
-            q_left(m)=p_in(i,j,k,m)
-          end do
-          call calc_sources(q_left,src_term,i,j,k)
-          do m=1,neq
-            rhs_out(i,j,k,m)=-(fluxx(i,j,k,m)-fluxx(i-1,j,k,m))/dx+src_term(m)
-          end do
-        end do
-      end do
-    end do
-    !$acc end parallel loop
-
-    if (ny > 1) then
-      !$acc parallel loop collapse(3) gang vector present(p_in,qly,qry) &
-      !$acc& private(stencil,q_left,q_right)
-      do k=1,nz
-        do j=0,ny
-          do i=1,nx
-            do offset=-2,2
-              do m=1,neq
-                stencil(m,offset)=p_in(i,j+offset,k,m)
-              end do
-            end do
-            if (rec_method_id == REC_MP5 .or. rec_method_id == REC_WENO5 .or. &
-              (use_shock_sensor .and. rec_method_id /= REC_GODUNOV)) then
-              do m=1,neq
-                stencil(m,3)=p_in(i,j+3,k,m)
-              end do
-            else
-              stencil(:,3)=0.0d0
-            end if
-            call reconstruct_face_state(stencil,j,ny,DIR_Y,rec_method_id,tvd_limiter_id, &
-                 use_shock_sensor,curved_metric,rho_floor,p_floor,q_left,q_right,shock_sensor_thresholds)
-            do m=1,neq
-              qly(i,j,k,m)=q_left(m)
-              qry(i,j,k,m)=q_right(m)
-            end do
-          end do
-        end do
-      end do
-      !$acc end parallel loop
-
-      !$acc parallel loop collapse(3) gang vector present(qly,qry,fluxy,alpha_f_y,beta_f_y,gamma_f_y,sqrt_gamma_f_y,y_face) &
-      !$acc& private(q_left,q_right,alpha,beta,g,sqg,flux_local)
-      do k=1,nz
-        do j=0,ny
-          do i=1,nx
-            if (polar_geometry .and. abs(sin(y_face(j))) <= 64.0d0*epsilon(1.0d0)) then
-              flux_local=0.0d0
-            else
-              do m=1,neq
-                q_left(m)=qly(i,j,k,m)
-                q_right(m)=qry(i,j,k,m)
-              end do
-              alpha=alpha_f_y(i,j+1,k)
-              beta=beta_f_y(:,i,j+1,k)
-              g=gamma_f_y(:,:,i,j+1,k)
-              sqg=sqrt_gamma_f_y(i,j+1,k)
-              call resolve_riemann_problem(q_left,q_right,DIR_Y,alpha,beta,g,sqg,flux_local)
-            end if
-            do m=1,neq
-              fluxy(i,j,k,m)=flux_local(m)
-            end do
-          end do
-        end do
-      end do
-      !$acc end parallel loop
-
-      !$acc parallel loop collapse(3) gang vector present(rhs_out,fluxy)
-      do k=1,nz
-        do j=1,ny
-          do i=1,nx
-            do m=1,neq
-              rhs_out(i,j,k,m)=rhs_out(i,j,k,m)-(fluxy(i,j,k,m)-fluxy(i,j-1,k,m))/dy
-            end do
-          end do
-        end do
-      end do
-      !$acc end parallel loop
-    end if
-
-    if (nz > 1) then
-      !$acc parallel loop collapse(3) gang vector present(p_in,qlz,qrz) &
-      !$acc& private(stencil,q_left,q_right)
-      do k=0,nz
-        do j=1,ny
-          do i=1,nx
-            do offset=-2,2
-              do m=1,neq
-                stencil(m,offset)=p_in(i,j,k+offset,m)
-              end do
-            end do
-            if (rec_method_id == REC_MP5 .or. rec_method_id == REC_WENO5 .or. &
-              (use_shock_sensor .and. rec_method_id /= REC_GODUNOV)) then
-              do m=1,neq
-                stencil(m,3)=p_in(i,j,k+3,m)
-              end do
-            else
-              stencil(:,3)=0.0d0
-            end if
-            call reconstruct_face_state(stencil,k,nz,DIR_Z,rec_method_id,tvd_limiter_id, &
-                 use_shock_sensor,curved_metric,rho_floor,p_floor,q_left,q_right,shock_sensor_thresholds)
-            do m=1,neq
-              qlz(i,j,k,m)=q_left(m)
-              qrz(i,j,k,m)=q_right(m)
-            end do
-          end do
-        end do
-      end do
-      !$acc end parallel loop
-
-      !$acc parallel loop collapse(3) gang vector present(qlz,qrz,fluxz,alpha_f_z,beta_f_z,gamma_f_z,sqrt_gamma_f_z) &
-      !$acc& private(q_left,q_right,alpha,beta,g,sqg,flux_local)
-      do k=0,nz
-        do j=1,ny
-          do i=1,nx
-            do m=1,neq
-              q_left(m)=qlz(i,j,k,m)
-              q_right(m)=qrz(i,j,k,m)
-            end do
-            alpha=alpha_f_z(i,j,k+1)
-            beta=beta_f_z(:,i,j,k+1)
-            g=gamma_f_z(:,:,i,j,k+1)
-            sqg=sqrt_gamma_f_z(i,j,k+1)
-            call resolve_riemann_problem(q_left,q_right,DIR_Z,alpha,beta,g,sqg,flux_local)
-            do m=1,neq
-              fluxz(i,j,k,m)=flux_local(m)
-            end do
-          end do
-        end do
-      end do
-      !$acc end parallel loop
-
-      !$acc parallel loop collapse(3) gang vector present(rhs_out,fluxz)
-      do k=1,nz
-        do j=1,ny
-          do i=1,nx
-            do m=1,neq
-              rhs_out(i,j,k,m)=rhs_out(i,j,k,m)-(fluxz(i,j,k,m)-fluxz(i,j,k-1,m))/dz
-            end do
-          end do
-        end do
-      end do
-      !$acc end parallel loop
-    end if
-  end subroutine calc_rhs_accelerator
 
   ! ====================================================================
-  ! Cálculo del Paso de Tiempo Dinámico (CFL Adaptativo)
-  ! Evalúa la velocidad de la luz coordenada y el transporte del fluido
-  ! para garantizar la estabilidad estricta del integrador RK3.
+  ! Paso CFL a partir de la geometría fija.
+  ! Se usa la cota causal en todas las direcciones activas.
   ! ====================================================================
   subroutine update_adaptive_dt()
     use variables
@@ -489,7 +219,7 @@ contains
 
     real*8 :: max_vx, max_vy, max_vz, inverse_dt
     real*8 :: local_vx, local_vy, local_vz, alpha, beta(3), ginv(3,3)
-    integer :: i, j, k, invalid_cfl_cells
+    integer :: i, j, invalid_cfl_cells
 
     max_vx = 0.0d0
     max_vy = 0.0d0
@@ -505,46 +235,40 @@ contains
 
     ! Cotas causales máximas en cada dirección. El cono de luz es una cota
     ! segura tanto para GRHD como para las futuras ondas rápidas de GRMHD.
-    !$OMP PARALLEL DO PRIVATE(i, j, k, alpha, beta, ginv, local_vx, local_vy, local_vz) &
-    !$OMP REDUCTION(max:max_vx, max_vy, max_vz) REDUCTION(+:invalid_cfl_cells) COLLAPSE(3)
-    !$ACC PARALLEL LOOP COLLAPSE(3) REDUCTION(MAX:max_vx,max_vy,max_vz) &
-    !$ACC& REDUCTION(+:invalid_cfl_cells) PRESENT(alpha_c,beta_c,gamma_inv_c) &
-    !$ACC& PRIVATE(alpha,beta,ginv,local_vx,local_vy,local_vz)
-    do k = 1, nz
-      do j = 1, ny
-        do i = 1, nx
+    !$OMP PARALLEL DO PRIVATE(i, j, alpha, beta, ginv, local_vx, local_vy, local_vz) &
+    !$OMP REDUCTION(max:max_vx, max_vy, max_vz) REDUCTION(+:invalid_cfl_cells) COLLAPSE(2)
+    do j = 1, ny
+      do i = 1, nx
 
-          ! Leer métrica INVERSA (contravariante) en el centro de la celda
-          alpha    = alpha_c(i,j,k)
-          beta(:)  = beta_c(:,i,j,k)
-          ginv(:,:) = gamma_inv_c(:,:,i,j,k) ! gamma^ij
+        ! Leer métrica INVERSA (contravariante) en el centro de la celda
+        alpha    = alpha_c(i,j)
+        beta(:)  = beta_c(:,i,j)
+        ginv(:,:) = gamma_inv_c(:,:,i,j) ! gamma^ij
 
-          if (.not. ieee_is_finite(alpha) .or. alpha <= 0.0d0 .or. &
-              .not. all(ieee_is_finite(beta)) .or. &
-              .not. ieee_is_finite(ginv(1,1)) .or. ginv(1,1) <= 0.0d0 .or. &
-              (ny > 1 .and. (.not. ieee_is_finite(ginv(2,2)) .or. ginv(2,2) <= 0.0d0)) .or. &
-              (nz > 1 .and. (.not. ieee_is_finite(ginv(3,3)) .or. ginv(3,3) <= 0.0d0))) then
-            invalid_cfl_cells = invalid_cfl_cells + 1
-            cycle
-          end if
+        if (.not. ieee_is_finite(alpha) .or. alpha <= 0.0d0 .or. &
+            .not. all(ieee_is_finite(beta)) .or. &
+            .not. ieee_is_finite(ginv(1,1)) .or. ginv(1,1) <= 0.0d0 .or. &
+            (ny > 1 .and. (.not. ieee_is_finite(ginv(2,2)) .or. ginv(2,2) <= 0.0d0)) .or. &
+            (nz > 1 .and. (.not. ieee_is_finite(ginv(3,3)) .or. ginv(3,3) <= 0.0d0))) then
+          invalid_cfl_cells = invalid_cfl_cells + 1
+          cycle
+        end if
 
-          ! Límite Causal Absoluto Físico (Cono de Luz Coordenado: ds^2 = 0)
-          ! La velocidad coordenada de la luz en Kerr usa el componente gamma^ii
-          local_vx = alpha * sqrt(ginv(1,1)) + abs(beta(1))
-          max_vx = max(max_vx, local_vx)
-          if (ny > 1) then
-            local_vy = alpha * sqrt(ginv(2,2)) + abs(beta(2))
-            max_vy = max(max_vy, local_vy)
-          end if
-          if (nz > 1) then
-            local_vz = alpha * sqrt(ginv(3,3)) + abs(beta(3))
-            max_vz = max(max_vz, local_vz)
-          end if
-        end do
+        ! Límite Causal Absoluto Físico (Cono de Luz Coordenado: ds^2 = 0)
+        ! La velocidad coordenada de la luz en Kerr usa el componente gamma^ii
+        local_vx = alpha * sqrt(ginv(1,1)) + abs(beta(1))
+        max_vx = max(max_vx, local_vx)
+        if (ny > 1) then
+          local_vy = alpha * sqrt(ginv(2,2)) + abs(beta(2))
+          max_vy = max(max_vy, local_vy)
+        end if
+        if (nz > 1) then
+          local_vz = alpha * sqrt(ginv(3,3)) + abs(beta(3))
+          max_vz = max(max_vz, local_vz)
+        end if
       end do
     end do
     !$OMP END PARALLEL DO
-    !$ACC END PARALLEL LOOP
 
     if (invalid_cfl_cells > 0) then
       write(*,*) 'CRITICAL ERROR: invalid metric data in CFL cells: ', invalid_cfl_cells

@@ -2,7 +2,7 @@
 ! Módulo: conditions (Condiciones Iniciales y de Frontera)
 ! ---------------------------------------------------------------------------------------
 ! Este módulo define el "escenario" físico del experimento. Contiene las rutinas para
-! inicializar la malla con soluciones analíticas exactas (Toro de Fishbone-Moncrief,
+! inicializar la malla con soluciones analíticas exactas (Toro de Font-Daigne,
 ! Acreción de Michel, Tubos de choque) y las reglas topológicas que rigen los bordes
 ! del dominio computacional (Fronteras periódicas, sumideros relativistas, outflow).
 ! =======================================================================================
@@ -15,9 +15,9 @@ module conditions
   public :: set_initial_conditions, set_boundary_conditions, &
     inject_pressure_noise, setup_michel_accretion_initial, &
     inject_density_mode, inject_density_noise, &
+    prepare_font_daigne, evaluate_font_daigne_state, &
     prepare_fishbone_moncrief, evaluate_fishbone_moncrief_state, &
-    evaluate_dust_accretion_state, prepare_case_boundary_data, &
-    set_boundary_conditions_accelerator
+    evaluate_dust_accretion_state, prepare_case_boundary_data
 
 contains
 
@@ -190,23 +190,29 @@ contains
         end do
       end do
 
-    case('FishMoncEqu', '10') ! Toro de Fishbone-Moncrief en corte ecuatorial (2D r-phi)
-      print *, "-> Inicializando Toro de Fishbone-Moncrief (corte ecuatorial 2D)..."
-      call setup_fishbone_moncrief_initial(p(1:nx,1:ny,1:nz,:), &
-        fm_inner_radius * bh_mass, fm_pressure_max_radius * bh_mass, &
-        fm_polytropic_constant)
+    case('FontDaigneEqu', '10') ! Toro de Font-Daigne en corte ecuatorial (2D r-phi)
+      print *, "-> Inicializando Toro de Font-Daigne (corte ecuatorial 2D)..."
+      call setup_font_daigne_initial(p(1:nx,1:ny,1:nz,:), &
+        fd_inner_radius * bh_mass, fd_pressure_max_radius * bh_mass, &
+        fd_polytropic_constant)
 
-    case('FishMoncSag', '11') ! Toro de Fishbone-Moncrief en corte sagital (2D r-theta)
-      print *, "-> Inicializando Toro de Fishbone-Moncrief (corte sagital 2D)..."
-      call setup_fishbone_moncrief_initial(p(1:nx,1:ny,1:nz,:), &
-        fm_inner_radius * bh_mass, fm_pressure_max_radius * bh_mass, &
-        fm_polytropic_constant)
+    case('FontDaigneSag', '11') ! Toro de Font-Daigne en corte sagital (2D r-theta)
+      print *, "-> Inicializando Toro de Font-Daigne (corte sagital 2D)..."
+      call setup_font_daigne_initial(p(1:nx,1:ny,1:nz,:), &
+        fd_inner_radius * bh_mass, fd_pressure_max_radius * bh_mass, &
+        fd_polytropic_constant)
 
-    case('FishMonc3D', '12')
-      print *, "-> Inicializando Toro de Fishbone-Moncrief completo (3D)..."
-      call setup_fishbone_moncrief_initial(p(1:nx,1:ny,1:nz,:), &
-        fm_inner_radius * bh_mass, fm_pressure_max_radius * bh_mass, &
-        fm_polytropic_constant)
+    case('FontDaigne3D', '12')
+      print *, "-> Inicializando Toro de Font-Daigne completo (3D)..."
+      call setup_font_daigne_initial(p(1:nx,1:ny,1:nz,:), &
+        fd_inner_radius * bh_mass, fd_pressure_max_radius * bh_mass, &
+        fd_polytropic_constant)
+
+    case('FishMoncEqu', '13', 'FishMoncSag', '14', 'FishMonc3D', '15')
+      print *, '-> Inicializando toro Fishbone-Moncrief (L=u_phi*u^t constante)...'
+      call setup_stationary_torus_initial(p(1:nx,1:ny,1:nz,:), &
+        fm_inner_radius*bh_mass, fm_pressure_max_radius*bh_mass, &
+        fm_polytropic_constant, .true.)
 
     case default
       print *, "CRITICAL ERROR: case_name no valido en initial_conditions."
@@ -423,12 +429,20 @@ contains
   end function michel_bernoulli_residual
 
   ! ========================================================================
-  ! TORO DE FISHBONE-MONCRIEF
+  ! TORO DE FONT-DAIGNE
   ! ========================================================================
-  subroutine setup_fishbone_moncrief_initial(prim_state, r_in, r_max_dens, K_poly)
+  subroutine setup_font_daigne_initial(prim_state, r_in, r_max_dens, K_poly)
+    real*8, intent(inout) :: prim_state(:,:,:,:)
+    real*8, intent(in) :: r_in, r_max_dens, K_poly
+    call setup_stationary_torus_initial(prim_state,r_in,r_max_dens,K_poly,.false.)
+  end subroutine setup_font_daigne_initial
+
+
+  subroutine setup_stationary_torus_initial(prim_state, r_in, r_max_dens, K_poly, fm_model)
     implicit none
     real*8, intent(inout) :: prim_state(:,:,:,:)
     real*8, intent(in)    :: r_in, r_max_dens, K_poly
+    logical, intent(in) :: fm_model
     integer :: local_nx, local_ny, local_nz
     integer :: i, j, k
     real*8  :: l_ang, W_in, r_loc
@@ -442,9 +456,13 @@ contains
     ! La solución física se prepara una sola vez. La dimensionalidad del caso
     ! queda determinada únicamente por local_ny y local_nz: ny=1 fija el corte
     ! ecuatorial, nz=1 fija el corte sagital y ambos >1 producen el toro 3D.
-    call prepare_fishbone_moncrief(r_in, r_max_dens, l_ang, W_in, model_is_valid)
+    if (fm_model) then
+      call prepare_fishbone_moncrief(r_in,r_max_dens,l_ang,W_in,model_is_valid)
+    else
+      call prepare_font_daigne(r_in,r_max_dens,l_ang,W_in,model_is_valid)
+    end if
     if (.not. model_is_valid) then
-      write(*,*) 'CRITICAL ERROR: invalid Fishbone-Moncrief model parameters.'
+      write(*,*) 'CRITICAL ERROR: invalid stationary torus parameters; FM model=', fm_model
       error stop 1
     end if
 
@@ -460,27 +478,36 @@ contains
           end if
 
           ! Usamos la caché de la métrica
-          alpha = alpha_c(i,j,k)
-          beta(:) = beta_c(:,i,j,k)
-          g(:,:) = gamma_c(:,:,i,j,k)
+          alpha = alpha_c(i,j)
+          beta(:) = beta_c(:,i,j)
+          g(:,:) = gamma_c(:,:,i,j)
 
-          call evaluate_fishbone_moncrief_state(r_loc, r_in, K_poly, l_ang, W_in, &
+          if (fm_model) then
+            call evaluate_fishbone_moncrief_state(r_loc,r_in,K_poly,l_ang,W_in, &
+              alpha,beta,g,prim_state(i,j,k,:),cell_is_torus)
+          else
+            call evaluate_font_daigne_state(r_loc, r_in, K_poly, l_ang, W_in, &
                                                 alpha, beta, g, &
                                                 prim_state(i,j,k,:), cell_is_torus)
+          end if
         end do
       end do
     end do
     !!$OMP END PARALLEL DO
 
-    print *, ">>> Toro FM configurado (Métrica Completa + Kerr Spin a=", a_spin, ")"
+    if (fm_model) then
+      print *, '>>> Toro FM configurado (L=u_phi*u^t constante), a=', a_spin
+    else
+      print *, '>>> Toro FD configurado (ell=-u_phi/u_t constante), a=', a_spin
+    end if
     print *, "    Momento Angular (l) =", l_ang, " W_in =", W_in
 
-  end subroutine setup_fishbone_moncrief_initial
+  end subroutine setup_stationary_torus_initial
 
 
   ! Prepara las dos constantes compartidas por cualquier representación del toro:
   ! corte ecuatorial, corte sagital o dominio tridimensional completo.
-  subroutine prepare_fishbone_moncrief(r_in, r_max_dens, l_ang, W_in, ok)
+  subroutine prepare_font_daigne(r_in, r_max_dens, l_ang, W_in, ok)
     implicit none
     real*8, intent(in) :: r_in, r_max_dens
     real*8, intent(out) :: l_ang, W_in
@@ -488,6 +515,7 @@ contains
     real*8 :: alpha, beta(3), g(3,3)
     real*8 :: coord_in, sq_Mr, numerator_l, denominator_l
     real*8 :: g_tt, g_tphi, numerator_ut, denominator_ut, ut_sq
+    real*8 :: omega_in, omega_denominator, omega_k, norm, W_center, ds_dr, dnum_dr, dden_dr
 
     ok = .false.
     l_ang = 0.0d0
@@ -495,6 +523,7 @@ contains
 
     if (bh_mass <= 0.0d0 .or. r_in <= 0.0d0 .or. &
         r_max_dens <= r_in) return
+    if (r_in <= event_horizon_radius(bh_mass,a_spin)) return
 
     sq_Mr = sqrt(bh_mass * r_max_dens)
     numerator_l = sq_Mr * (r_max_dens**2 - 2.0d0*a_spin*sq_Mr + a_spin**2)
@@ -510,7 +539,7 @@ contains
       coord_in = r_in
     end if
     call calculate_metric(coord_in, pi/2.0d0, alpha=alpha, beta=beta, gamma=g)
-    call fishbone_metric_components(alpha, beta, g, g_tt, g_tphi)
+    call torus_metric_components(alpha, beta, g, g_tt, g_tphi)
 
     numerator_ut = g_tphi**2 - g_tt*g(3,3)
     denominator_ut = g(3,3) + 2.0d0*l_ang*g_tphi + l_ang**2*g_tt
@@ -519,14 +548,41 @@ contains
     ut_sq = numerator_ut / denominator_ut
     if (.not. ieee_is_finite(ut_sq) .or. ut_sq <= 0.0d0) return
     W_in = 0.5d0 * log(ut_sq)
-    ok = ieee_is_finite(W_in)
-  end subroutine prepare_fishbone_moncrief
+    if (.not.ieee_is_finite(W_in) .or. W_in >= 0.0d0) return
+
+    ! A closed, underfilled torus has pressure increasing from its inner edge.
+    omega_denominator = g(3,3)+l_ang*g_tphi
+    if (.not.ieee_is_finite(omega_denominator) .or. omega_denominator <= 0.0d0) return
+    omega_in = -(g_tphi+l_ang*g_tt)/omega_denominator
+    omega_k = sqrt(bh_mass)/(r_in**1.5d0+a_spin*sqrt(bh_mass))
+    if (.not.ieee_is_finite(omega_in) .or. omega_in <= omega_k) return
+
+    coord_in = r_max_dens
+    if (use_log_r) coord_in = log(r_max_dens)
+    call calculate_metric(coord_in,pi/2.0d0,alpha=alpha,beta=beta,gamma=g)
+    call torus_metric_components(alpha,beta,g,g_tt,g_tphi)
+    omega_k = sqrt(bh_mass)/(r_max_dens**1.5d0+a_spin*sqrt(bh_mass))
+    norm = -(g_tt+2.0d0*g_tphi*omega_k+g(3,3)*omega_k**2)
+    if (.not.ieee_is_finite(norm) .or. norm <= 0.0d0) return
+    numerator_ut = g_tphi**2-g_tt*g(3,3)
+    denominator_ut = g(3,3)+2.0d0*l_ang*g_tphi+l_ang**2*g_tt
+    if (numerator_ut <= 0.0d0 .or. denominator_ut <= 0.0d0) return
+    W_center = 0.5d0*log(numerator_ut/denominator_ut)
+    if (.not.ieee_is_finite(W_center) .or. W_in <= W_center) return
+
+    ! For constant ell, a pressure maximum lies on the increasing ell_K branch.
+    ds_dr = sq_Mr/(2.0d0*r_max_dens)
+    dnum_dr = ds_dr*(r_max_dens**2+a_spin**2) + &
+      2.0d0*r_max_dens*sq_Mr-2.0d0*a_spin*bh_mass
+    dden_dr = 2.0d0*r_max_dens-2.0d0*bh_mass+a_spin*ds_dr
+    ok = dnum_dr*denominator_l-numerator_l*dden_dr > 0.0d0
+  end subroutine prepare_font_daigne
 
 
   ! Evalúa la misma solución analítica en una celda, con independencia de cuántas
   ! direcciones tenga activas la malla. La métrica se recibe desde la caché para no
   ! recalcularla durante la inicialización de dominios 3D.
-  subroutine evaluate_fishbone_moncrief_state(r_loc, r_in, K_poly, l_ang, W_in, &
+  subroutine evaluate_font_daigne_state(r_loc, r_in, K_poly, l_ang, W_in, &
                                               alpha, beta, g, prim_cell, is_torus)
     implicit none
     real*8, intent(in) :: r_loc, r_in, K_poly, l_ang, W_in
@@ -543,7 +599,7 @@ contains
 
     if (r_loc < r_in .or. K_poly <= 0.0d0 .or. alpha <= 0.0d0) return
 
-    call fishbone_metric_components(alpha, beta, g, g_tt, g_tphi)
+    call torus_metric_components(alpha, beta, g, g_tt, g_tphi)
     numerator_ut = g_tphi**2 - g_tt*g(3,3)
     denominator_ut = g(3,3) + 2.0d0*l_ang*g_tphi + l_ang**2*g_tt
     if (numerator_ut <= 0.0d0 .or. denominator_ut <= 0.0d0) return
@@ -582,17 +638,100 @@ contains
       return
     end if
     is_torus = .true.
+  end subroutine evaluate_font_daigne_state
+
+
+  ! FM: L=u_phi*u^t constante; W=L*Omega-ln(u^t).
+  subroutine prepare_fishbone_moncrief(r_in, r_center, angular_L, W_in, ok)
+    real*8, intent(in) :: r_in, r_center
+    real*8, intent(out) :: angular_L, W_in
+    logical, intent(out) :: ok
+    real*8 :: alpha, beta(3), g(3,3), g_tt, g_tphi, omega_k, norm
+    real*8 :: coord, W_center, omega, pressure_slope
+    logical :: orbit_ok
+
+    ok=.false.; angular_L=0.0d0; W_in=0.0d0
+    if (bh_mass<=0.0d0 .or. r_in<=0.0d0 .or. r_center<=r_in) return
+    if (r_in<=event_horizon_radius(bh_mass,a_spin)) return
+    coord=r_center
+    if (use_log_r) coord=log(r_center)
+    call calculate_metric(coord,pi/2.0d0,alpha=alpha,beta=beta,gamma=g)
+    call torus_metric_components(alpha,beta,g,g_tt,g_tphi)
+    omega_k=sqrt(bh_mass)/(r_center**1.5d0+a_spin*sqrt(bh_mass))
+    norm=-(g_tt+2.0d0*g_tphi*omega_k+g(3,3)*omega_k**2)
+    if (.not.ieee_is_finite(norm) .or. norm<=0.0d0) return
+    angular_L=(g_tphi+g(3,3)*omega_k)/norm
+    if (.not.ieee_is_finite(angular_L) .or. angular_L<=0.0d0) return
+    call fishbone_moncrief_orbit(alpha,beta,g,angular_L,W_center,omega,orbit_ok)
+    if (.not.orbit_ok) return
+    coord=r_in
+    if (use_log_r) coord=log(r_in)
+    call calculate_metric(coord,pi/2.0d0,alpha=alpha,beta=beta,gamma=g)
+    call fishbone_moncrief_orbit(alpha,beta,g,angular_L,W_in,omega,orbit_ok)
+    if (.not.orbit_ok) return
+    omega_k=sqrt(bh_mass)/(r_in**1.5d0+a_spin*sqrt(bh_mass))
+    ! Fuera del horizonte, la raíz circular corrotante fija el signo de dp/dr.
+    pressure_slope=omega-omega_k
+    ok=W_in<0.0d0 .and. W_in>W_center .and. pressure_slope>0.0d0
+  end subroutine prepare_fishbone_moncrief
+
+
+  subroutine fishbone_moncrief_orbit(alpha,beta,g,angular_L,potential,omega,ok)
+    real*8, intent(in) :: alpha,beta(3),g(3,3),angular_L
+    real*8, intent(out) :: potential,omega
+    logical, intent(out) :: ok
+    real*8 :: g_tt,g_tphi,A_circ,B_circ,y_squared,ut_squared,norm
+    ok=.false.;potential=0.0d0;omega=0.0d0
+    if (alpha<=0.0d0 .or. g(3,3)<=0.0d0 .or. angular_L<=0.0d0) return
+    call torus_metric_components(alpha,beta,g,g_tt,g_tphi)
+    A_circ=g_tphi**2/g(3,3)-g_tt
+    if (A_circ<=0.0d0) return
+    B_circ=angular_L**2*A_circ/g(3,3)
+    y_squared=2.0d0*B_circ/(sqrt(1.0d0+4.0d0*B_circ)+1.0d0)
+    ut_squared=(1.0d0+y_squared)/A_circ
+    omega=(angular_L/ut_squared-g_tphi)/g(3,3)
+    norm=-(g_tt+2.0d0*g_tphi*omega+g(3,3)*omega**2)
+    if (.not.ieee_is_finite(norm) .or. norm<=0.0d0) return
+    potential=angular_L*omega-0.5d0*log(ut_squared)
+    ok=ieee_is_finite(potential) .and. ieee_is_finite(omega)
+  end subroutine fishbone_moncrief_orbit
+
+
+  subroutine evaluate_fishbone_moncrief_state(r_loc,r_in,K_poly,angular_L,W_in, &
+                                              alpha,beta,g,prim_cell,is_torus)
+    real*8, intent(in) :: r_loc,r_in,K_poly,angular_L,W_in,alpha,beta(3),g(3,3)
+    real*8, intent(out) :: prim_cell(:)
+    logical, intent(out) :: is_torus
+    real*8 :: potential,omega,enthalpy,density,pressure,velocity(3),v_squared
+    logical :: orbit_ok
+    prim_cell=0.0d0;prim_cell(eq_de)=rho_floor;prim_cell(eq_pr)=p_floor
+    is_torus=.false.
+    if (r_loc<r_in .or. K_poly<=0.0d0) return
+    call fishbone_moncrief_orbit(alpha,beta,g,angular_L,potential,omega,orbit_ok)
+    if (.not.orbit_ok) return
+    enthalpy=exp(W_in-potential)
+    if (.not.ieee_is_finite(enthalpy) .or. enthalpy<=1.0d0) return
+    density=((enthalpy-1.0d0)*(adb_idx-1.0d0)/(K_poly*adb_idx))**(1.0d0/(adb_idx-1.0d0))
+    pressure=K_poly*density**adb_idx
+    if (.not.ieee_is_finite(density) .or. .not.ieee_is_finite(pressure) .or. &
+        density<=rho_floor .or. pressure<=p_floor) return
+    velocity=beta/alpha;velocity(3)=(omega+beta(3))/alpha
+    v_squared=dot_product(velocity,matmul(g,velocity))
+    if (.not.ieee_is_finite(v_squared) .or. v_squared<0.0d0 .or. v_squared>=1.0d0) return
+    prim_cell(eq_de)=density;prim_cell(eq_pr)=pressure
+    prim_cell(eq_vx:eq_vz)=velocity
+    is_torus=.true.
   end subroutine evaluate_fishbone_moncrief_state
 
 
-  subroutine fishbone_metric_components(alpha, beta, g, g_tt, g_tphi)
+  subroutine torus_metric_components(alpha, beta, g, g_tt, g_tphi)
     implicit none
     real*8, intent(in) :: alpha, beta(3), g(3,3)
     real*8, intent(out) :: g_tt, g_tphi
 
     g_tt = -alpha**2 + dot_product(beta, matmul(g, beta))
     g_tphi = dot_product(g(3,:), beta)
-  end subroutine fishbone_metric_components
+  end subroutine torus_metric_components
 
   ! Inicializa de manera portable y reproducible el generador intrínseco.
   subroutine set_reproducible_random_seed(seed_value)
@@ -790,13 +929,13 @@ contains
     real*8 :: dust_state(neq)
 
     select case(trim(case_name))
-    case('OffAxis', '9', 'FishMoncEqu', '10', 'FishMoncSag', '11', 'FishMonc3D', '12')
+    case('OffAxis', '9', 'FontDaigneEqu', '10', 'FontDaigneSag', '11', 'FontDaigne3D', '12', 'FishMoncEqu', '13', 'FishMoncSag', '14', 'FishMonc3D', '15')
       if (.not. allocated(alpha_c) .or. .not. allocated(beta_c)) then
         write(*,*) 'CRITICAL ERROR: radial outflow boundaries require the metric cache.'
         error stop 1
       end if
-      if (size(alpha_c,1) < nx .or. size(alpha_c,2) < ny .or. size(alpha_c,3) < nz .or. &
-          size(beta_c,2) < nx .or. size(beta_c,3) < ny .or. size(beta_c,4) < nz) then
+      if (size(alpha_c,1) < nx .or. size(alpha_c,2) < ny .or. &
+          size(beta_c,2) < nx .or. size(beta_c,3) < ny) then
         write(*,*) 'CRITICAL ERROR: metric cache dimensions do not match the fluid grid.'
         error stop 1
       end if
@@ -926,7 +1065,7 @@ contains
         q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
 
-    case('OffAxis', '9', 'FishMoncEqu', '10')
+    case('OffAxis', '9', 'FontDaigneEqu', '10', 'FishMoncEqu', '13')
 
       ! 1. Radial
       !$OMP PARALLEL DO PRIVATE(j, k, g)
@@ -936,13 +1075,13 @@ contains
             q_state(1-g,j,k,:) = q_state(1,j,k,:)
             q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
             q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
-            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j,k)/alpha_c(1,j,k), &
+            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
                                                      q_state(1,j,k,eq_vx))
             if (q_state(1,j,k,eq_de) < 1.0d-6) q_state(1-g,j,k,eq_vy:eq_vz) = 0.0d0
 
             q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
             q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
-            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j,k)/alpha_c(nx,j,k), &
+            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
                                                       q_state(nx,j,k,eq_vx))
             q_state(nx+g,j,k,eq_vy) = q_state(nx,j,k,eq_vy)
             q_state(nx+g,j,k,eq_vz) = q_state(nx,j,k,eq_vz)
@@ -959,7 +1098,7 @@ contains
         q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
 
-    case('FishMoncSag', '11')
+    case('FontDaigneSag', '11', 'FishMoncSag', '14')
 
       ! 1. Llenado Radial (X) - Físico
       !$OMP PARALLEL DO PRIVATE(j, k, g)
@@ -971,7 +1110,7 @@ contains
             q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
             q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
             ! No entra fluido desde la excisión: alpha*v^r-beta^r <= 0.
-            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j,k)/alpha_c(1,j,k), &
+            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
                                                      q_state(1,j,k,eq_vx))
 
             ! --- FRONTERA EXTERNA ---
@@ -979,7 +1118,7 @@ contains
             q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
             q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
             ! No entra fluido desde el exterior: alpha*v^r-beta^r >= 0.
-            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j,k)/alpha_c(nx,j,k), &
+            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
                                                       q_state(nx,j,k,eq_vx))
           end do
         end do
@@ -1006,7 +1145,7 @@ contains
         q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
 
-    case('FishMonc3D', '12')
+    case('FontDaigne3D', '12', 'FishMonc3D', '15')
 
       ! Escudo de Paridad
       if (mod(nz, 2) /= 0) then
@@ -1025,14 +1164,14 @@ contains
             q_state(1-g,j,k,:) = q_state(1,j,k,:)
             q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
             q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
-            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j,k)/alpha_c(1,j,k), &
+            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
                                                      q_state(1,j,k,eq_vx))
 
             ! Externa (Outflow)
             q_state(nx+g,j,k,:) = q_state(nx,j,k,:)
             q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
             q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
-            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j,k)/alpha_c(nx,j,k), &
+            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
                                                       q_state(nx,j,k,eq_vx))
           end do
         end do
@@ -1078,156 +1217,5 @@ contains
     end select
   end subroutine set_boundary_conditions
 
-  ! Condiciones de frontera sin secciones vectoriales de Fortran. Cada fase se
-  ! ejecuta en el dispositivo y respeta el mismo orden topológico que la ruta CPU.
-  subroutine set_boundary_conditions_accelerator(q_state)
-    real*8, intent(inout) :: q_state(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq)
-    integer :: i,j,k,g,m,k_shift
-
-    select case(case_id)
-    case(1,2,3)
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=1,nz; do j=1,ny; do g=1,nghost
-        do m=1,neq
-          q_state(1-g,j,k,m)=q_state(1,j,k,m)
-          q_state(nx+g,j,k,m)=q_state(nx,j,k,m)
-        end do
-      end do; end do; end do
-      !$acc end parallel loop
-    case(4,6)
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=1,nz; do j=1,ny; do g=1,nghost
-        do m=1,neq
-          q_state(1-g,j,k,m)=q_state(nx+1-g,j,k,m)
-          q_state(nx+g,j,k,m)=q_state(g,j,k,m)
-        end do
-      end do; end do; end do
-      !$acc end parallel loop
-    case(5)
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=-nghost,nz+nghost; do j=-nghost,ny+nghost; do i=-nghost,nx+nghost
-        if (i < 1 .or. i > nx .or. j < 1 .or. j > ny .or. k < 1 .or. k > nz) then
-          q_state(i,j,k,eq_de)=jet_ambient_density
-          q_state(i,j,k,eq_pr)=jet_ambient_pressure
-          q_state(i,j,k,eq_vx)=0.0d0
-          q_state(i,j,k,eq_vy)=0.0d0
-          q_state(i,j,k,eq_vz)=jet_ambient_velocity
-        end if
-      end do; end do; end do
-      !$acc end parallel loop
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=-nghost,nz+nghost; do j=-nghost,ny+nghost; do g=1,nghost
-        do m=1,neq
-          q_state(1-g,j,k,m)=q_state(g,j,k,m)
-        end do
-        q_state(1-g,j,k,eq_vx)=-q_state(g,j,k,eq_vx)
-      end do; end do; end do
-      !$acc end parallel loop
-      !$acc parallel loop collapse(3) gang vector present(q_state,x)
-      do j=-nghost,ny+nghost; do i=-nghost,nx+nghost; do g=1,nghost
-        do m=1,neq
-          q_state(i,j,nz+g,m)=q_state(i,j,nz,m)
-        end do
-        q_state(i,j,nz+g,eq_vz)=max(0.0d0,q_state(i,j,nz,eq_vz))
-        if (x(i) <= jet_nozzle_radius) then
-          q_state(i,j,1-g,eq_de)=jet_density
-          q_state(i,j,1-g,eq_pr)=jet_pressure
-          q_state(i,j,1-g,eq_vx)=0.0d0
-          q_state(i,j,1-g,eq_vy)=0.0d0
-          q_state(i,j,1-g,eq_vz)=jet_velocity
-        else
-          do m=1,neq
-            q_state(i,j,1-g,m)=q_state(i,j,g,m)
-          end do
-          q_state(i,j,1-g,eq_vz)=-q_state(i,j,g,eq_vz)
-        end if
-      end do; end do; end do
-      !$acc end parallel loop
-      return
-    case(7)
-      !$acc parallel loop collapse(3) gang vector present(q_state,michel_injector)
-      do k=1,nz; do j=1,ny; do g=1,nghost
-        do m=1,neq
-          q_state(1-g,j,k,m)=q_state(1,j,k,m)
-          q_state(nx+g,j,k,m)=michel_injector(g,j,k,m)
-        end do
-      end do; end do; end do
-      !$acc end parallel loop
-    case(8)
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=1,nz; do j=1,ny; do g=1,nghost
-        do m=1,neq
-          q_state(1-g,j,k,m)=q_state(1,j,k,m)
-        end do
-        q_state(1-g,j,k,eq_de)=max(q_state(1,j,k,eq_de),rho_floor)
-        q_state(1-g,j,k,eq_pr)=max(q_state(1,j,k,eq_pr),p_floor)
-        q_state(1-g,j,k,eq_vx)=min(0.0d0,q_state(1,j,k,eq_vx))
-      end do; end do; end do
-      !$acc end parallel loop
-    case(9,10,11,12)
-      !$acc parallel loop collapse(3) gang vector present(q_state,alpha_c,beta_c)
-      do k=1,nz; do j=1,ny; do g=1,nghost
-        do m=1,neq
-          q_state(1-g,j,k,m)=q_state(1,j,k,m)
-          q_state(nx+g,j,k,m)=q_state(nx,j,k,m)
-        end do
-        q_state(1-g,j,k,eq_de)=max(q_state(1,j,k,eq_de),rho_floor)
-        q_state(1-g,j,k,eq_pr)=max(q_state(1,j,k,eq_pr),p_floor)
-        q_state(1-g,j,k,eq_vx)=min(beta_c(1,1,j,k)/alpha_c(1,j,k),q_state(1,j,k,eq_vx))
-        q_state(nx+g,j,k,eq_de)=max(q_state(nx,j,k,eq_de),rho_floor)
-        q_state(nx+g,j,k,eq_pr)=max(q_state(nx,j,k,eq_pr),p_floor)
-        q_state(nx+g,j,k,eq_vx)=max(beta_c(1,nx,j,k)/alpha_c(nx,j,k),q_state(nx,j,k,eq_vx))
-        if ((case_id == 9 .or. case_id == 10) .and. q_state(1,j,k,eq_de) < 1.0d-6) then
-          q_state(1-g,j,k,eq_vy)=0.0d0
-          q_state(1-g,j,k,eq_vz)=0.0d0
-        end if
-      end do; end do; end do
-      !$acc end parallel loop
-    end select
-
-    if (case_id == 11) then
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=1,nz; do i=-nghost,nx+nghost; do g=1,nghost
-        do m=1,neq
-          q_state(i,1-g,k,m)=q_state(i,g,k,m)
-          q_state(i,ny+g,k,m)=q_state(i,ny+1-g,k,m)
-        end do
-        q_state(i,1-g,k,eq_vy)=-q_state(i,g,k,eq_vy)
-        q_state(i,ny+g,k,eq_vy)=-q_state(i,ny+1-g,k,eq_vy)
-      end do; end do; end do
-      !$acc end parallel loop
-    else if (case_id == 12) then
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=1,nz; do i=-nghost,nx+nghost; do g=1,nghost
-        k_shift=k+nz/2
-        if (k_shift > nz) k_shift=k_shift-nz
-        do m=1,neq
-          q_state(i,1-g,k,m)=q_state(i,g,k_shift,m)
-          q_state(i,ny+g,k,m)=q_state(i,ny+1-g,k_shift,m)
-        end do
-        q_state(i,1-g,k,eq_vy)=-q_state(i,g,k_shift,eq_vy)
-        q_state(i,ny+g,k,eq_vy)=-q_state(i,ny+1-g,k_shift,eq_vy)
-      end do; end do; end do
-      !$acc end parallel loop
-    else
-      !$acc parallel loop collapse(3) gang vector present(q_state)
-      do k=1,nz; do i=-nghost,nx+nghost; do g=1,nghost
-        do m=1,neq
-          q_state(i,1-g,k,m)=q_state(i,ny+1-g,k,m)
-          q_state(i,ny+g,k,m)=q_state(i,g,k,m)
-        end do
-      end do; end do; end do
-      !$acc end parallel loop
-    end if
-
-    !$acc parallel loop collapse(3) gang vector present(q_state)
-    do j=-nghost,ny+nghost; do i=-nghost,nx+nghost; do g=1,nghost
-      do m=1,neq
-        q_state(i,j,1-g,m)=q_state(i,j,nz+1-g,m)
-        q_state(i,j,nz+g,m)=q_state(i,j,g,m)
-      end do
-    end do; end do; end do
-    !$acc end parallel loop
-  end subroutine set_boundary_conditions_accelerator
 
 end module conditions

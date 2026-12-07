@@ -31,7 +31,7 @@ contains
   ! ===================================================================================
 
   ! Subrutina: calc_rhs
-  ! Ensambla el lado derecho (RHS) de las ecuaciones de Navier-Stokes Relativistas:
+  ! Ensambla el lado derecho (RHS) de las ecuaciones de Euler Relativistas:
   subroutine calc_rhs_cpu(p_in, rhs_out)
     use variables
     implicit none

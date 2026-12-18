@@ -10,3 +10,5 @@
 *.rst
 *.log
 /tests/srhd_conservation_test.par
+/sod_mpi
+/grial_mpi

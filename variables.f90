@@ -36,6 +36,9 @@ module variables
     ! DOMINIO NUMÉRICO Y CONTROL TEMPORAL
     ! ==========================================================
     integer :: nx, ny, nz                   ! Número estricto de celdas FÍSICAS activas
+    integer :: x_cell_offset = 0          ! Celdas previas al rango en el dominio global
+    integer :: y_cell_offset = 0, y_cells_above = 0  ! Celdas a cada lado del bloque en Y
+    integer :: z_cell_offset = 0                     ! Celdas antes del bloque en Z
     real*8  :: x_min, x_max                 ! Límites físicos de la 1ra dimensión lógica
     real*8  :: r_min, r_max                 ! Límites físicos de la 1ra dimensión física (r)
     real*8  :: y_min, y_max                 ! Límites físicos de la 2da dimensión
@@ -128,6 +131,8 @@ module variables
     ! ==========================================================
     character(len=20) :: geom_type               ! 'Cartesian', 'Cylindrical', 'Spherical', 'Spheroidal'
     logical :: use_log_r = .false.               ! .true. comprime 1ra dimensión
+
+    real*8 :: r_shift = 0.0d0                  ! En las mismas unidades que r_min y r_max.
 
     character(len=30) :: metric_type             ! 'Minkowski', 'Eddington-Finkelstein', 'Kerr'
 
@@ -324,6 +329,24 @@ contains
             numerical_delta_u(component)=numerical_delta_u(component)+(after(component)-before(component))
         end do
     end subroutine record_numerical_change
+
+  pure elemental real*8 function radius_to_x(r)
+    real*8, intent(in) :: r
+    radius_to_x = r
+    if (use_log_r) radius_to_x = log(r + r_shift)
+  end function radius_to_x
+
+  pure elemental real*8 function radius_from_x(x_coord)
+    real*8, intent(in) :: x_coord
+    radius_from_x = x_coord
+    if (use_log_r) radius_from_x = exp(x_coord) - r_shift
+  end function radius_from_x
+
+  pure elemental real*8 function radial_jacobian_at(x_coord)
+    real*8, intent(in) :: x_coord
+    radial_jacobian_at = 1.0d0
+    if (use_log_r) radial_jacobian_at = exp(x_coord)
+  end function radial_jacobian_at
 
   pure logical function is_polar_geometry(geometry_name)
     character(len=*), intent(in) :: geometry_name

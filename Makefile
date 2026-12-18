@@ -4,6 +4,7 @@
 
 # Compilador y Banderas de optimización
 FC = gfortran
+MPIFC ?= mpifort
 ARCH_FLAGS ?= -march=native
 FFLAGS = -O3 -fopenmp $(ARCH_FLAGS) -flto=auto -fno-math-errno -fno-trapping-math -ffree-line-length-none -cpp
 #FFLAGS = -fopenmp -O0 -g -fbacktrace -Wall -Wextra -fcheck=all -finit-real=snan -ffpe-trap=invalid,zero,overflow,underflow,denormal
@@ -27,6 +28,7 @@ TEST_TORUS_PARAMETERS_TARGET = tests/test_torus_parameters
 TEST_FM_TARGET = tests/test_fm_initial
 TEST_POLAR_TARGET = tests/test_polar_boundaries
 TEST_CFL_TARGET = tests/test_multidimensional_cfl
+TEST_SHIFTED_RADIAL_TARGET = tests/test_shifted_radial_metric
 TEST_MINKOWSKI_SPHERICAL_TARGET = tests/test_minkowski_spherical
 TEST_CASE_CORRECTIONS_TARGET = tests/test_case_corrections
 TEST_CHECKPOINT_TARGET = tests/test_checkpoint_v5
@@ -41,7 +43,7 @@ TEST_MICHEL_INITIAL_TARGET = tests/test_michel_initial
 TEST_PRIMITIVE_RECOVERY_TARGET = tests/test_primitive_recovery
 TEST_SRHD_CONSERVATION_TARGET = tests/test_srhd_conservation
 
-.PHONY: server-broadwell test test-hllc test-gw test-gw-geometry test-gw-stress test-fd test-fm test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-face-reconstruction clean
+.PHONY: server-broadwell test test-hllc test-gw test-gw-geometry test-gw-stress test-fd test-fm test-polar test-cfl test-minkowski-spherical test-shifted-radial test-cases test-checkpoint test-output test-face-reconstruction clean
 
 # Ejecutable transferible para Intel Xeon E5 v4 (Broadwell-EP).
 server-broadwell:
@@ -65,7 +67,13 @@ OBJS = variables.o \
 $(TARGET): $(OBJS)
 	$(FC) $(FFLAGS) -o $(TARGET) $(OBJS)
 
-test: test-hllc test-gw test-fd test-fm test-torus-parameters test-polar test-cfl test-minkowski-spherical test-cases test-checkpoint test-output test-face-reconstruction test-numerical-diagnostics test-spatial-order test-sensor-boundaries test-sensor-symmetry test-khi-diagnostics test-michel-initial test-primitive-recovery test-srhd-conservation
+sod_mpi: tests/sod_mpi.f90 $(filter-out grial.o output.o,$(OBJS))
+	$(MPIFC) $(FFLAGS) -o $@ $^
+
+grial_mpi: grial_mpi.f90 $(filter-out grial.o output.o,$(OBJS))
+	$(MPIFC) $(FFLAGS) -o $@ $^
+
+test: test-hllc test-gw test-fd test-fm test-torus-parameters test-polar test-cfl test-minkowski-spherical test-shifted-radial test-cases test-checkpoint test-output test-face-reconstruction test-numerical-diagnostics test-spatial-order test-sensor-boundaries test-sensor-symmetry test-khi-diagnostics test-michel-initial test-primitive-recovery test-srhd-conservation
 
 .PHONY: test-srhd-conservation
 test-srhd-conservation: variables.o parameters.o metrics.o conditions.o equations.o fluxes.o reconstruction.o evolution.o initialization.o tests/test_srhd_conservation.f90
@@ -155,6 +163,10 @@ test-minkowski-spherical: variables.o metrics.o tests/test_minkowski_spherical.f
 	$(FC) $(FFLAGS) -o $(TEST_MINKOWSKI_SPHERICAL_TARGET) tests/test_minkowski_spherical.f90 variables.o metrics.o
 	./$(TEST_MINKOWSKI_SPHERICAL_TARGET)
 
+test-shifted-radial: variables.o metrics.o tests/test_shifted_radial_metric.f90
+	$(FC) $(FFLAGS) -o $(TEST_SHIFTED_RADIAL_TARGET) tests/test_shifted_radial_metric.f90 variables.o metrics.o
+	./$(TEST_SHIFTED_RADIAL_TARGET)
+
 test-cases: variables.o parameters.o metrics.o conditions.o equations.o fluxes.o initialization.o tests/test_case_corrections.f90
 	$(FC) $(FFLAGS) -o $(TEST_CASE_CORRECTIONS_TARGET) tests/test_case_corrections.f90 variables.o parameters.o metrics.o conditions.o equations.o fluxes.o initialization.o
 	./$(TEST_CASE_CORRECTIONS_TARGET)
@@ -190,6 +202,6 @@ grial.o: variables.o parameters.o metrics.o initialization.o conditions.o equati
 
 # Limpiar archivos compilados (comando: make clean)
 clean:
-	rm -f $(TEST_PPI_GW_TARGET)
+	rm -f $(TEST_PPI_GW_TARGET) $(TEST_SHIFTED_RADIAL_TARGET)
 	rm -f analysis/torus_initial_profiles
-	rm -f *.o *.mod $(TARGET) grhd2 $(TEST_HLLC_TARGET) $(TEST_GW_GEOMETRY_TARGET) $(TEST_GW_STRESS_TARGET) $(TEST_FD_TARGET) $(TEST_FM_TARGET) $(TEST_TORUS_PARAMETERS_TARGET) $(TEST_POLAR_TARGET) $(TEST_CFL_TARGET) $(TEST_MINKOWSKI_SPHERICAL_TARGET) $(TEST_CASE_CORRECTIONS_TARGET) $(TEST_CHECKPOINT_TARGET) $(TEST_OUTPUT_TARGET) $(TEST_FACE_RECON_TARGET) $(TEST_NUMERICAL_TARGET) $(TEST_SPATIAL_TARGET) $(TEST_SENSOR_BOUNDARY_TARGET) $(TEST_SENSOR_SYMMETRY_TARGET) $(TEST_KHI_DIAGNOSTICS_TARGET) $(TEST_MICHEL_INITIAL_TARGET) $(TEST_PRIMITIVE_RECOVERY_TARGET) $(TEST_SRHD_CONSERVATION_TARGET)
+	rm -f *.o *.mod $(TARGET) grhd2 sod_mpi grial_mpi $(TEST_HLLC_TARGET) $(TEST_GW_GEOMETRY_TARGET) $(TEST_GW_STRESS_TARGET) $(TEST_FD_TARGET) $(TEST_FM_TARGET) $(TEST_TORUS_PARAMETERS_TARGET) $(TEST_POLAR_TARGET) $(TEST_CFL_TARGET) $(TEST_MINKOWSKI_SPHERICAL_TARGET) $(TEST_CASE_CORRECTIONS_TARGET) $(TEST_CHECKPOINT_TARGET) $(TEST_OUTPUT_TARGET) $(TEST_FACE_RECON_TARGET) $(TEST_NUMERICAL_TARGET) $(TEST_SPATIAL_TARGET) $(TEST_SENSOR_BOUNDARY_TARGET) $(TEST_SENSOR_SYMMETRY_TARGET) $(TEST_KHI_DIAGNOSTICS_TARGET) $(TEST_MICHEL_INITIAL_TARGET) $(TEST_PRIMITIVE_RECOVERY_TARGET) $(TEST_SRHD_CONSERVATION_TARGET)

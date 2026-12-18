@@ -86,23 +86,68 @@ contains
 
   ! Subrutina: allocate_and_grid
   ! Genera la malla computacional utilizando topología 'Cell-Centered'.
-  subroutine allocate_and_grid()
+  subroutine allocate_and_grid(radial_rank, radial_ranks, polar_rank, polar_ranks, axial_rank, axial_ranks)
+    integer, intent(in), optional :: radial_rank, radial_ranks, polar_rank, polar_ranks, axial_rank, axial_ranks
     integer :: i, j, k
     real*8 :: min_dist, r_horizon_coord, r_horizon_phys, horizon_spin
 
     ! Límites lógicos (computacionales) dependientes de la malla
-    if (use_log_r) then
-      x_min = log(r_min)
-      x_max = log(r_max)
-    else
-      x_min = r_min
-      x_max = r_max
-    end if
+    x_min = radius_to_x(r_min)
+    x_max = radius_to_x(r_max)
 
     ! Prevención de división por cero para dominios degradados (ej. casos 1D o 2D)
     dx = (x_max - x_min) / dble(max(1, nx))
     dy = (y_max - y_min) / dble(max(1, ny))
     dz = (z_max - z_min) / dble(max(1, nz))
+
+    if (r_shift > 0.0d0) then
+      if (x_min - (dble(nghost) + 0.5d0)*dx <= log(r_shift)) then
+        error stop 'r_shift deja radios no positivos en las celdas fantasma interiores.'
+      end if
+      if (dx <= spacing(x_max) .or. x_max + dble(nghost)*dx >= log(huge(x_max))) then
+        error stop 'r_shift produce una malla radial fuera de la precision o rango numerico.'
+      end if
+    end if
+
+    ! dx conserva el espaciado de la malla global antes de dividir nx.
+    x_cell_offset = 0
+    if (present(radial_rank) .neqv. present(radial_ranks)) error stop 'Se requiere rango y total de rangos.'
+    if (present(radial_rank)) then
+      if (radial_ranks < 1 .or. radial_rank < 0 .or. radial_rank >= radial_ranks) error stop 'Rango radial fuera de dominio.'
+      if (mod(nx, radial_ranks) /= 0 .or. nx/radial_ranks < nghost) then
+        error stop 'MPI radial requiere nx divisible por el numero de rangos y al menos nghost celdas por rango.'
+      end if
+      nx = nx / radial_ranks
+      x_cell_offset = radial_rank * nx
+    end if
+
+    y_cell_offset = 0
+    y_cells_above = 0
+    if (present(polar_rank) .neqv. present(polar_ranks)) error stop 'Se requiere rango y total de rangos polares.'
+    if (present(polar_rank)) then
+      if (polar_ranks < 1 .or. polar_rank < 0 .or. polar_rank >= polar_ranks) error stop 'Rango polar fuera de dominio.'
+      if (polar_ranks > 1) then
+        if (mod(ny, polar_ranks) /= 0 .or. ny/polar_ranks < max(2,nghost)) then
+          error stop 'MPI polar requiere ny divisible por rangos_y y al menos max(2,nghost) celdas por rango.'
+        end if
+        ny = ny / polar_ranks
+        y_cell_offset = polar_rank * ny
+        y_cells_above = (polar_ranks - 1 - polar_rank) * ny
+      end if
+    end if
+
+    z_cell_offset = 0
+    if (present(axial_rank) .neqv. present(axial_ranks)) error stop 'Se requiere rango y total de rangos axiales.'
+    if (present(axial_rank)) then
+      if (axial_ranks < 1 .or. axial_rank < 0 .or. axial_rank >= axial_ranks) error stop 'Rango axial fuera de dominio.'
+      if (axial_ranks > 1) then
+        if (mod(nz, axial_ranks) /= 0 .or. nz/axial_ranks < max(2,nghost)) then
+          error stop 'MPI axial requiere nz divisible por rangos_z y al menos max(2,nghost) celdas por rango.'
+        end if
+        nz = nz / axial_ranks
+        z_cell_offset = axial_rank * nz
+      end if
+    end if
 
     ! Asignación dinámica de memoria geométrica tridimensional
     allocate(x(-nghost:nx+nghost), x_face(0:nx))
@@ -113,27 +158,23 @@ contains
     ! Generación de Malla en X (Radial)
     ! -------------------------------------------------------------
     do i = 0, nx
-      x_face(i) = x_min + dble(i) * dx
+      x_face(i) = x_min + dble(x_cell_offset + i) * dx
     end do
     do i = -nghost, nx+nghost
-      x(i) = x_min + (dble(i) - 0.5d0) * dx
+      x(i) = x_min + (dble(x_cell_offset + i) - 0.5d0) * dx
     end do
 
     ! -------------------------------------------------------------
     ! Localizador de sondas para Agujeros Negros
     ! -------------------------------------------------------------
-    if (trim(metric_type) /= 'Minkowski' .and. bh_mass > 0.0d0) then
+    if (.not. present(radial_rank) .and. trim(metric_type) /= 'Minkowski' .and. bh_mass > 0.0d0) then
       ! EF representa Schwarzschild (a=0); KS admite el Kerr general.
       horizon_spin = 0.0d0
       if (trim(metric_type) == 'Kerr-Schild') horizon_spin = a_spin
       r_horizon_phys = event_horizon_radius(bh_mass, horizon_spin)
 
       ! Adaptamos la coordenada de búsqueda a la topología elegida
-      if (use_log_r) then
-         r_horizon_coord = log(r_horizon_phys)
-      else
-         r_horizon_coord = r_horizon_phys
-      end if
+      r_horizon_coord = radius_to_x(r_horizon_phys)
 
       if (r_horizon_coord < x_face(0)) then
         ! El horizonte está excisado: la primera celda es la sonda exterior.
@@ -169,9 +210,9 @@ contains
         if (use_log_r) then
           print *, 'Event Horizon r_+ = ', r_horizon_phys, &
                    ' mapped nearest to cell ', idx_horizon, &
-                   ' (r = ', exp(x(idx_horizon)), ')'
+                   ' (r = ', radius_from_x(x(idx_horizon)), ')'
           if (idx_probe > 0) print *, 'Accretion Probe mapped to cell ', idx_probe, &
-                                      ' (r = ', exp(x(idx_probe)), ')'
+                                      ' (r = ', radius_from_x(x(idx_probe)), ')'
         else
           print *, 'Event Horizon r_+ = ', r_horizon_phys, &
                    ' mapped nearest to cell ', idx_horizon, &
@@ -194,20 +235,20 @@ contains
     ! Generación de Malla en Y (Polar / Sagital)
     ! -------------------------------------------------------------
     do j = 0, ny
-      y_face(j) = y_min + dble(j) * dy
+      y_face(j) = y_min + dble(y_cell_offset + j) * dy
     end do
     do j = -nghost, ny+nghost
-      y(j) = y_min + (dble(j) - 0.5d0) * dy
+      y(j) = y_min + (dble(y_cell_offset + j) - 0.5d0) * dy
     end do
 
     ! -------------------------------------------------------------
     ! Generación de Malla en Z (Azimutal / Ecuatorial)
     ! -------------------------------------------------------------
     do k = 0, nz
-      z_face(k) = z_min + dble(k) * dz
+      z_face(k) = z_min + dble(z_cell_offset + k) * dz
     end do
     do k = -nghost, nz+nghost
-      z(k) = z_min + (dble(k) - 0.5d0) * dz
+      z(k) = z_min + (dble(z_cell_offset + k) - 0.5d0) * dz
     end do
 
     ! -------------------------------------------------------------
@@ -385,9 +426,11 @@ contains
   ! Subrutina: initialize_problem
   ! Punto de entrada principal invocado desde grial.f90.
   ! Orquesta la llamada a todas las rutinas de setup en el orden topológico correcto.
-  subroutine initialize_problem(parameter_file, check_only)
+  subroutine initialize_problem(parameter_file, check_only, radial_rank, radial_ranks, polar_rank, polar_ranks, &
+                                axial_rank, axial_ranks)
     character(len=*), intent(in) :: parameter_file
     logical, intent(in) :: check_only
+    integer, intent(in), optional :: radial_rank, radial_ranks, polar_rank, polar_ranks, axial_rank, axial_ranks
     real*8 :: torus_angular, torus_potential_in
     logical :: torus_valid
 
@@ -448,6 +491,26 @@ contains
     call read_parameter_file(parameter_file, .false.)
     call validate_parameters(parameter_file)
 
+    if (present(polar_ranks)) then
+      if (case_id == 5 .and. trim(geom_type) == 'Cylindrical') then
+        if (polar_ranks > 1 .and. r_min == 0.0d0 .and. mod(polar_ranks,2) /= 0) &
+          error stop 'El jet con eje r=0 requiere un numero par de bloques en phi.'
+      end if
+    end if
+
+    if (present(axial_ranks)) then
+      if (axial_ranks > 1) then
+        if (case_id == 12 .or. case_id == 15) then
+          ! shortcut: P_phi par alinea la media vuelta con un bloque, ampliar si se necesitan repartos impares.
+          if (mod(axial_ranks,2) /= 0) error stop 'FD/FM 3D requiere un numero par de rangos en phi al repartir Z.'
+        else if (.not. ((case_id == 5 .and. trim(geom_type) == 'Cylindrical' .and. trim(metric_type) == 'Minkowski') .or. &
+            (ny == 1 .and. (case_id == 10 .or. case_id == 13 .or. &
+             (case_id == 4 .and. trim(geom_type) == 'Cartesian' .and. trim(metric_type) == 'Minkowski'))))) then
+          error stop 'El reparto MPI en Z requiere Jet cilindrico, KHI cartesiano o toro FD/FM compatible.'
+        end if
+      end if
+    end if
+
     ! 2. ASIGNACIÓN DE MÉTRICA
     call set_metric_type()
 
@@ -478,11 +541,21 @@ contains
       return
     end if
 
-    ! 4. CREACIÓN DE DIRECTORIOS
-    call system('mkdir -p ' // trim(output_folder) //  '/' // trim(scheme_name))
+    if (present(radial_rank)) then
+      if (apply_perturbation) error stop 'grial_mpi requiere perturbation = none.'
+      ! Los diagnósticos de grial operan sobre el dominio completo.
+      if (radial_rank == 0 .and. (do_gw_extraction .or. do_mdot_extraction .or. &
+          do_ppi_diagnostics .or. do_numerical_diagnostics .or. mass_monitor_stride > 0)) &
+        print *, 'MPI: se escriben estados finales por rango. Diagnosticos globales desactivados.'
+      do_gw_extraction = .false.
+      do_mdot_extraction = .false.
+      do_ppi_diagnostics = .false.
+      do_numerical_diagnostics = .false.
+    else
+      call system('mkdir -p ' // trim(output_folder) //  '/' // trim(scheme_name))
+    end if
 
-    ! 5. ALOJAMIENTO DE MEMORIA, CONDICIONES INICIALES Y CALCULO DE EIGENVALORES
-    call allocate_and_grid()
+    call allocate_and_grid(radial_rank, radial_ranks, polar_rank, polar_ranks, axial_rank, axial_ranks)
     call precalculate_metric_cache()
     call set_initial_conditions()
     call init_wavespeed_solver()

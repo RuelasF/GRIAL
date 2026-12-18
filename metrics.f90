@@ -333,16 +333,17 @@ contains
   end subroutine christoffel_minkowski_spherical_phys
 
 
-  ! Malla lógica x=ln(r). La transformación añade gamma_xx=r^2 y
+  ! Malla lógica x=ln(r + r_shift), J=dr/dx=r+r_shift. La transformación añade gamma_xx=J^2 y
   ! Gamma^x_xx=1 aunque el espacio-tiempo continúa siendo plano.
   subroutine metric_minkowski_spherical_log(x_pos, theta, alpha, beta, gamma, gmunu, det, dlnalpha)
     implicit none
     real*8, intent(in) :: x_pos, theta
     real*8, intent(out), optional :: alpha, beta(3), gamma(3,3), det
     real*8, intent(out), optional :: gmunu(0:3,0:3), dlnalpha(0:3)
-    real*8 :: r_phys, r2, sin_theta, sin2
+    real*8 :: r_phys, r2, sin_theta, sin2, jac
 
-    r_phys = exp(x_pos)
+    jac = exp(x_pos)
+    r_phys = jac - r_shift
     r2 = r_phys**2
     sin_theta = sin(theta)
     sin2 = sin_theta**2
@@ -351,17 +352,20 @@ contains
     if (present(beta)) beta = 0.0d0
     if (present(gamma)) then
       gamma = 0.0d0
-      gamma(1,1) = r2
+      gamma(1,1) = jac**2
       gamma(2,2) = r2
       gamma(3,3) = r2*sin2
     end if
-    if (present(det)) det = r2**3*sin2
+    if (present(det)) then
+      det = r2**3*sin2
+      if (r_shift > 0.0d0) det = jac**2 * r2**2 * sin2
+    end if
     if (present(dlnalpha)) dlnalpha = 0.0d0
 
     if (present(gmunu)) then
       gmunu = 0.0d0
       gmunu(0,0) = -1.0d0
-      gmunu(1,1) = 1.0d0/r2
+      gmunu(1,1) = 1.0d0/jac**2
       gmunu(2,2) = 1.0d0/r2
       gmunu(3,3) = 1.0d0/max(r2*sin2, 1.0d-30)
     end if
@@ -372,15 +376,22 @@ contains
     implicit none
     real*8, intent(in) :: x_pos, theta
     real*8, intent(out) :: dg(0:3,0:3,1:3)
-    real*8 :: r2, sin_theta, cos_theta
+    real*8 :: r2, sin_theta, cos_theta, jac, r_phys, r_jac
 
     r2 = exp(2.0d0*x_pos)
-    sin_theta = sin(theta)
-    cos_theta = cos(theta)
     dg = 0.0d0
     dg(1,1,1) = 2.0d0*r2
-    dg(2,2,1) = 2.0d0*r2
-    dg(3,3,1) = 2.0d0*r2*sin_theta**2
+    r_jac = r2
+    if (r_shift > 0.0d0) then
+      jac = exp(x_pos)
+      r_phys = jac - r_shift
+      r2 = r_phys**2
+      r_jac = r_phys*jac
+    end if
+    sin_theta = sin(theta)
+    cos_theta = cos(theta)
+    dg(2,2,1) = 2.0d0*r_jac
+    dg(3,3,1) = 2.0d0*r_jac*sin_theta**2
     dg(3,3,2) = 2.0d0*r2*sin_theta*cos_theta
     if (ny == 1) dg(:,:,2) = 0.0d0
   end subroutine metric_derivs_minkowski_spherical_log
@@ -390,21 +401,25 @@ contains
     implicit none
     real*8, intent(in) :: x_pos, theta
     real*8, intent(out) :: chris(0:3,0:3,0:3)
-    real*8 :: sin_theta, cos_theta, safe_sin, dummy
+    real*8 :: sin_theta, cos_theta, safe_sin, jac, scale
 
-    dummy = x_pos
+    scale = 1.0d0
+    if (r_shift > 0.0d0) then
+      jac = exp(x_pos)
+      scale = jac/(jac - r_shift)
+    end if
     sin_theta = sin(theta)
     cos_theta = cos(theta)
     safe_sin = sign(max(abs(sin_theta), 1.0d-20), sin_theta)
     chris = 0.0d0
 
     chris(1,1,1) = 1.0d0
-    chris(1,2,2) = -1.0d0
-    chris(1,3,3) = -sin_theta**2
-    chris(2,1,2) = 1.0d0
+    chris(1,2,2) = -1.0d0/scale
+    chris(1,3,3) = -sin_theta**2/scale
+    chris(2,1,2) = scale
     chris(2,2,1) = chris(2,1,2)
     chris(2,3,3) = -sin_theta*cos_theta
-    chris(3,1,3) = 1.0d0
+    chris(3,1,3) = scale
     chris(3,3,1) = chris(3,1,3)
     chris(3,2,3) = cos_theta/safe_sin
     chris(3,3,2) = chris(3,2,3)
@@ -619,20 +634,21 @@ contains
     real*8 :: g11, g22, g33, temp_alpha, temp_det
     real*8 :: temp_beta(3), temp_gamma(3,3)
     real*8 :: temp_gmunu(0:3, 0:3), temp_dlna(0:3)
-    real*8 :: sin_th, r_phys
+    real*8 :: sin_th, r_phys, jac
 
-    r_phys = exp(x_pos)
+    jac = exp(x_pos)
+    r_phys = jac - r_shift
     sin_th = sin(y_pos)
 
     ! Función de lapso (Lapse function - Escalar, no cambia)
     temp_alpha     = 1.0d0 / sqrt(1.0d0 + 2.0d0 * bh_mass / r_phys)
 
-    ! Vector de desplazamiento LÓGICO (beta^x = beta^r / r)
+    ! Vector de desplazamiento LÓGICO (beta^x = beta^r / J)
     temp_beta(:)   = 0.0d0
-    temp_beta(1)   = (2.0d0 * bh_mass / r_phys / (1.0d0 + 2.0d0 * bh_mass / r_phys)) / r_phys
+    temp_beta(1)   = (2.0d0 * bh_mass / r_phys / (1.0d0 + 2.0d0 * bh_mass / r_phys)) / jac
 
-    ! Componentes espaciales LÓGICAS (gamma_xx = gamma_rr * r^2)
-    g11 = (1.0d0 + 2.0d0 * bh_mass / r_phys) * (r_phys**2)
+    ! Componentes espaciales LÓGICAS (gamma_xx = gamma_rr * J^2)
+    g11 = (1.0d0 + 2.0d0 * bh_mass / r_phys) * (jac**2)
     g22 = r_phys**2
     g33 = (r_phys**2) * (sin_th**2)
 
@@ -658,9 +674,9 @@ contains
       gmunu = temp_gmunu
     end if
 
-    ! Derivada logarítmica del lapso (d_x ln(alpha) = r * d_r ln(alpha))
+    ! Derivada logarítmica del lapso (d_x ln(alpha) = J * d_r ln(alpha))
     temp_dlna = 0.0d0
-    temp_dlna(1) = bh_mass / (r_phys + 2.0d0 * bh_mass)
+    temp_dlna(1) = (bh_mass / (r_phys + 2.0d0 * bh_mass)) * (jac/r_phys)
 
     if (present(alpha))    alpha    = temp_alpha
     if (present(beta))     beta     = temp_beta
@@ -673,9 +689,11 @@ contains
     implicit none
     real*8, intent(in) :: x_pos, y_pos
     real*8, intent(out) :: chris(0:3,0:3,0:3)
-    real*8 :: sin_th, cos_th, r_phys, safe_sin
+    real*8 :: sin_th, cos_th, r_phys, safe_sin, jac, scale
 
-    r_phys = exp(x_pos)
+    jac = exp(x_pos)
+    r_phys = jac - r_shift
+    scale = jac/r_phys
     chris = 0.0d0
     sin_th = sin(y_pos)
     cos_th = cos(y_pos)
@@ -683,29 +701,29 @@ contains
     ! Blindaje polar preservando el signo para celdas fantasma que cruzan el eje
     safe_sin = sign(max(abs(sin_th), 1.0d-20), sin_th)
 
-    ! Símbolos de Christoffel para EF en coordenadas lógicas (x = ln r)
+    ! Símbolos de Christoffel para EF en coordenadas lógicas (x = ln(r + r_shift))
     chris(0,0,0) = 2.0d0 * bh_mass**2 / r_phys**3
-    chris(0,0,1) = bh_mass * (1.0d0 + 2.0d0 * bh_mass / r_phys) / r_phys
+    chris(0,0,1) = bh_mass * (1.0d0 + 2.0d0 * bh_mass / r_phys) / r_phys * scale
     chris(0,1,0) = chris(0,0,1)
-    chris(0,1,1) = 2.0d0 * bh_mass * (1.0d0 + bh_mass / r_phys)
+    chris(0,1,1) = 2.0d0 * bh_mass * (1.0d0 + bh_mass / r_phys) * scale**2
     chris(0,2,2) = -2.0d0 * bh_mass
     chris(0,3,3) = chris(0,2,2) * (sin_th**2)
 
-    chris(1,0,0) = bh_mass / r_phys**3 * (1.0d0 - 2.0d0 * bh_mass / r_phys)
+    chris(1,0,0) = bh_mass / r_phys**3 * (1.0d0 - 2.0d0 * bh_mass / r_phys) / scale
     chris(1,0,1) = -2.0d0 * bh_mass**2 / r_phys**3
     chris(1,1,0) = chris(1,0,1)
 
     ! Incluye el término no inercial d^2r/dx^2 de la transformación de coordenadas
-    chris(1,1,1) = 1.0d0 - bh_mass / r_phys - 2.0d0 * bh_mass**2 / r_phys**2
-    chris(1,2,2) = 2.0d0 * bh_mass / r_phys - 1.0d0
+    chris(1,1,1) = 1.0d0 - (bh_mass / r_phys) * scale - (2.0d0 * bh_mass**2 / r_phys**2) * scale
+    chris(1,2,2) = (2.0d0 * bh_mass / r_phys - 1.0d0) / scale
     chris(1,3,3) = chris(1,2,2) * (sin_th**2)
 
     ! Las componentes transversales se simplifican enormemente
-    chris(2,1,2) = 1.0d0
+    chris(2,1,2) = scale
     chris(2,2,1) = chris(2,1,2)
     chris(2,3,3) = -sin_th * cos_th
 
-    chris(3,1,3) = 1.0d0
+    chris(3,1,3) = scale
     chris(3,3,1) = chris(3,1,3)
     chris(3,2,3) = cos_th / safe_sin
     chris(3,3,2) = chris(3,2,3)
@@ -715,29 +733,32 @@ contains
     implicit none
     real*8, intent(in) :: x_pos, y_pos
     real*8, intent(out) :: dg(0:3, 0:3, 1:3)
-    real*8 :: sin_th, cos_th, r_phys
+    real*8 :: sin_th, cos_th, r_phys, jac, scale
 
     dg = 0.0d0
-    r_phys = exp(x_pos)
+    jac = exp(x_pos)
+    r_phys = jac - r_shift
+    scale = jac/r_phys
     sin_th = sin(y_pos)
     cos_th = cos(y_pos)
 
-    ! Derivadas respecto a x (dirección 1). Recordar d_x = r * d_r
+    ! Derivadas respecto a x (dirección 1), con d_x = J * d_r.
     ! g_00_log = -1 + 2M/r
-    dg(0,0,1) = -2.0d0 * bh_mass / r_phys
+    dg(0,0,1) = (-2.0d0 * bh_mass / r_phys) * scale
 
-    ! g_01_log = r * g_01_phys = r * (2M/r) = 2M (¡Es constante en x!)
+    ! g_01_log = J * (2M/r).
     dg(0,1,1) = 0.0d0
+    if (r_shift > 0.0d0) dg(0,1,1) = dg(0,0,1) * r_shift
     dg(1,0,1) = dg(0,1,1)
 
-    ! g_11_log = r^2 * g_11_phys = r^2 * (1 + 2M/r) = r^2 + 2Mr
-    dg(1,1,1) = 2.0d0 * r_phys**2 + 2.0d0 * bh_mass * r_phys
+    ! g_11_log = J^2 * (1 + 2M/r).
+    dg(1,1,1) = 2.0d0 * jac**2 + (2.0d0 * bh_mass * r_phys) * scale**2 * (2.0d0 - scale)
 
     ! g_22_log = r^2
-    dg(2,2,1) = 2.0d0 * r_phys**2
+    dg(2,2,1) = 2.0d0 * (r_phys*jac)
 
     ! g_33_log = r^2 * sin^2(th)
-    dg(3,3,1) = 2.0d0 * (r_phys**2) * (sin_th**2)
+    dg(3,3,1) = dg(2,2,1) * sin_th**2
 
     ! Derivadas respecto a theta (dirección 2)
     dg(3,3,2) = 2.0d0 * (r_phys**2) * sin_th * cos_th
@@ -1002,14 +1023,15 @@ contains
     real*8, intent(out), optional :: alpha, beta(3), gamma(3,3), det
     real*8, intent(out), optional :: gmunu(0:3, 0:3), dlnalpha(0:3)
 
-    real*8 :: a, M, Sigma, H, sin_th, cos_th, sin2, cos2, Delta, r_phys
+    real*8 :: a, M, Sigma, H, sin_th, cos_th, sin2, cos2, Delta, r_phys, jac
     real*8 :: temp_alpha, temp_det
     real*8 :: temp_beta(3), temp_gamma(3,3)
     real*8 :: temp_gmunu(0:3, 0:3), temp_dlna(0:3)
 
     M = bh_mass
     a = a_spin
-    r_phys = exp(x_pos)
+    jac = exp(x_pos)
+    r_phys = jac - r_shift
 
     sin_th = sin(y_pos)
     cos_th = cos(y_pos)
@@ -1023,22 +1045,22 @@ contains
     ! 1. Factor de Lapso (alpha) - Invariante ante transformaciones espaciales
     temp_alpha = 1.0d0 / sqrt(1.0d0 + 2.0d0 * H)
 
-    ! 2. Vector de Desplazamiento LÓGICO contravariante (beta^x = beta^r / r)
+    ! 2. Vector de Desplazamiento LÓGICO contravariante (beta^x = beta^r / J)
     temp_beta(:) = 0.0d0
-    temp_beta(1) = (2.0d0 * H / (1.0d0 + 2.0d0 * H)) / r_phys
+    temp_beta(1) = (2.0d0 * H / (1.0d0 + 2.0d0 * H)) / jac
 
     ! 3. Métrica espacial LÓGICA covariante (gamma_ij_log)
     ! Aplicando las reglas de transformación:
-    ! gamma_xx = r^2 * gamma_rr  |  gamma_xphi = r * gamma_rphi
+    ! gamma_xx = J^2 * gamma_rr  |  gamma_xphi = J * gamma_rphi
     temp_gamma = 0.0d0
-    temp_gamma(1,1) = (1.0d0 + 2.0d0 * H) * r_phys**2
-    temp_gamma(1,3) = -a * (1.0d0 + 2.0d0 * H) * sin2 * r_phys
+    temp_gamma(1,1) = (1.0d0 + 2.0d0 * H) * jac**2
+    temp_gamma(1,3) = -a * (1.0d0 + 2.0d0 * H) * sin2 * jac
     temp_gamma(3,1) = temp_gamma(1,3)
     temp_gamma(2,2) = Sigma
     temp_gamma(3,3) = (r_phys**2 + a**2 + 2.0d0 * H * a**2 * sin2) * sin2
 
-    ! Determinante espacial LÓGICO (det_log = r^2 * det_phys)
-    temp_det = (Sigma**2 * sin2 * (1.0d0 + 2.0d0 * H)) * r_phys**2
+    ! Determinante espacial LÓGICO (det_log = J^2 * det_phys)
+    temp_det = (Sigma**2 * sin2 * (1.0d0 + 2.0d0 * H)) * jac**2
 
     ! 4. Métrica espacio-temporal completa LÓGICA contravariante. Sólo se
     ! evalúa cuando se solicita; no existe como matriz finita sobre el eje.
@@ -1046,15 +1068,15 @@ contains
       temp_gmunu = 0.0d0
       temp_gmunu(0,0) = -(1.0d0 + 2.0d0 * H)
 
-      ! g^xt = g^rt / r
-      temp_gmunu(0,1) = (2.0d0 * H) / r_phys
+      ! g^xt = g^rt / J
+      temp_gmunu(0,1) = (2.0d0 * H) / jac
       temp_gmunu(1,0) = temp_gmunu(0,1)
 
-      ! g^xx = g^rr / r^2
-      temp_gmunu(1,1) = (Delta / Sigma) / (r_phys**2)
+      ! g^xx = g^rr / J^2
+      temp_gmunu(1,1) = (Delta / Sigma) / (jac**2)
 
-      ! g^xphi = g^rphi / r
-      temp_gmunu(1,3) = (a / Sigma) / r_phys
+      ! g^xphi = g^rphi / J
+      temp_gmunu(1,3) = (a / Sigma) / jac
       temp_gmunu(3,1) = temp_gmunu(1,3)
 
       temp_gmunu(2,2) = 1.0d0 / Sigma
@@ -1066,14 +1088,14 @@ contains
       gmunu = temp_gmunu
     end if
 
-    ! 5. d(ln alpha) / dx^i en la malla lógica (d_x = r * d_r)
+    ! 5. d(ln alpha) / dx^i en la malla lógica (d_x = J * d_r)
     temp_dlna = 0.0d0
     block
         real*8 :: dH_dr, dH_dth
         dH_dr = M * (a**2 * cos2 - r_phys**2) / (Sigma**2)
         dH_dth = 2.0d0 * M * r_phys * a**2 * sin_th * cos_th / (Sigma**2)
 
-        temp_dlna(1) = - (dH_dr * r_phys) / (1.0d0 + 2.0d0 * H)
+        temp_dlna(1) = - (dH_dr * jac) / (1.0d0 + 2.0d0 * H)
         temp_dlna(2) = - dH_dth / (1.0d0 + 2.0d0 * H)
     end block
 
@@ -1086,7 +1108,7 @@ contains
 
   ! ==============================================================================
   ! DERIVADAS DE LA MÉTRICA LÓGICA (KS 3D ENTRANTE)
-  ! dg_log(mu, nu, k) donde k=1 es x=ln(r), k=2 es theta
+  ! dg_log(mu, nu, k) donde k=1 es x=ln(r + r_shift), k=2 es theta
   ! ==============================================================================
   subroutine metric_derivs_ks_log(x_pos, y_pos, dg)
     implicit none
@@ -1095,11 +1117,12 @@ contains
 
     real*8 :: a, M, Sigma, H, sin_th, cos_th, sin2, cos2, r_phys
     real*8 :: dS_dth, dH_dr, dH_dth
-    real*8 :: g_tr_phys, g_rr_phys, g_rphi_phys
+    real*8 :: g_tr_phys, g_rr_phys, g_rphi_phys, jac
 
     M = bh_mass
     a = a_spin
-    r_phys = exp(x_pos)
+    jac = exp(x_pos)
+    r_phys = jac - r_shift
 
     sin_th = sin(y_pos)
     cos_th = cos(y_pos)
@@ -1122,32 +1145,32 @@ contains
 
     ! ---------------------------------------------------------
     ! Derivadas respecto a X (k=1).
-    ! Aplicando: d_x ( f(r) ) = r * d_r ( f(r) )
+    ! Aplicando: d_x ( f(r) ) = J * d_r ( f(r) )
     ! ---------------------------------------------------------
 
     ! g_tt_log = g_tt_phys
-    dg(0,0,1) = r_phys * (2.0d0 * dH_dr)
+    dg(0,0,1) = jac * (2.0d0 * dH_dr)
 
-    ! d_x(r * g_tr_phys) = r * g_tr_phys + r^2 * d_r(g_tr_phys)
-    dg(0,1,1) = r_phys * g_tr_phys + r_phys**2 * (2.0d0 * dH_dr)
+    ! d_x(J * g_tr_phys) = J * g_tr_phys + J^2 * d_r(g_tr_phys)
+    dg(0,1,1) = jac * g_tr_phys + jac**2 * (2.0d0 * dH_dr)
     dg(1,0,1) = dg(0,1,1)
 
     ! g_tphi_log = g_tphi_phys
-    dg(0,3,1) = r_phys * (-2.0d0 * a * sin2 * dH_dr)
+    dg(0,3,1) = jac * (-2.0d0 * a * sin2 * dH_dr)
     dg(3,0,1) = dg(0,3,1)
 
-    ! d_x(r^2 * g_rr_phys) = 2r^2 * g_rr_phys + r^3 * d_r(g_rr_phys)
-    dg(1,1,1) = 2.0d0 * r_phys**2 * g_rr_phys + r_phys**3 * (2.0d0 * dH_dr)
+    ! d_x(J^2 * g_rr_phys) = 2J^2 * g_rr_phys + J^3 * d_r(g_rr_phys)
+    dg(1,1,1) = 2.0d0 * jac**2 * g_rr_phys + jac**3 * (2.0d0 * dH_dr)
 
-    ! d_x(r * g_rphi_phys) = r * g_rphi_phys + r^2 * d_r(g_rphi_phys)
-    dg(1,3,1) = r_phys * g_rphi_phys + r_phys**2 * (-2.0d0 * a * sin2 * dH_dr)
+    ! d_x(J * g_rphi_phys) = J * g_rphi_phys + J^2 * d_r(g_rphi_phys)
+    dg(1,3,1) = jac * g_rphi_phys + jac**2 * (-2.0d0 * a * sin2 * dH_dr)
     dg(3,1,1) = dg(1,3,1)
 
-    ! d_x(Sigma) = r * d_r(Sigma) = r * (2r) = 2r^2
-    dg(2,2,1) = 2.0d0 * r_phys**2
+    ! d_x(Sigma) = J * d_r(Sigma) = 2rJ
+    dg(2,2,1) = 2.0d0 * (r_phys*jac)
 
     ! g_phiphi_log = g_phiphi_phys
-    dg(3,3,1) = r_phys * (2.0d0 * r_phys * sin2 + 2.0d0 * a**2 * sin2**2 * dH_dr)
+    dg(3,3,1) = jac * (2.0d0 * r_phys * sin2 + 2.0d0 * a**2 * sin2**2 * dH_dr)
 
     ! ---------------------------------------------------------
     ! Derivadas respecto a THETA (k=2)
@@ -1155,15 +1178,15 @@ contains
     ! ---------------------------------------------------------
     dg(0,0,2) = 2.0d0 * dH_dth
 
-    dg(0,1,2) = r_phys * (2.0d0 * dH_dth)
+    dg(0,1,2) = jac * (2.0d0 * dH_dth)
     dg(1,0,2) = dg(0,1,2)
 
     dg(0,3,2) = -2.0d0 * a * (sin2 * dH_dth + 2.0d0 * H * sin_th * cos_th)
     dg(3,0,2) = dg(0,3,2)
 
-    dg(1,1,2) = r_phys**2 * (2.0d0 * dH_dth)
+    dg(1,1,2) = jac**2 * (2.0d0 * dH_dth)
 
-    dg(1,3,2) = r_phys * ( -a * ( (1.0d0 + 2.0d0 * H) * 2.0d0 * sin_th * cos_th + sin2 * 2.0d0 * dH_dth ) )
+    dg(1,3,2) = jac * ( -a * ( (1.0d0 + 2.0d0 * H) * 2.0d0 * sin_th * cos_th + sin2 * 2.0d0 * dH_dth ) )
     dg(3,1,2) = dg(1,3,2)
 
     dg(2,2,2) = dS_dth

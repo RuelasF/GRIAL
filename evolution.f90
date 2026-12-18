@@ -17,7 +17,7 @@ module evolution
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
-  public :: calc_rhs, calc_rhs_cpu, update_adaptive_dt
+  public :: calc_rhs, calc_rhs_cpu, update_adaptive_dt, advance_rk_stage
 
   interface calc_rhs
     module procedure calc_rhs_cpu
@@ -207,6 +207,38 @@ contains
     end if
 
   end subroutine calc_rhs_cpu
+
+  subroutine advance_rk_stage(rk)
+    integer, intent(in) :: rk
+    integer :: i, j, k
+
+    !$OMP PARALLEL DO PRIVATE(i,j,k)
+    do k=1,nz
+      do j=1,ny
+        do i=1,nx
+          if (rk == 1) then
+            up(i,j,k,:)=u(i,j,k,:)+rhs(i,j,k,:)*dt
+          else if (rk == 2) then
+            up(i,j,k,:)=0.75d0*u(i,j,k,:)+0.25d0*(up(i,j,k,:)+rhs(i,j,k,:)*dt)
+          else
+            up(i,j,k,:)=(u(i,j,k,:)+2.0d0*(up(i,j,k,:)+rhs(i,j,k,:)*dt))/3.0d0
+          end if
+        end do
+      end do
+    end do
+    !$OMP END PARALLEL DO
+
+    ! Recuperar primitivas en las celdas físicas para la siguiente etapa.
+    !$OMP PARALLEL DO PRIVATE(i, j, k)
+    do k = 1, nz
+      do j = 1, ny
+        do i = 1, nx
+          call cons_to_prim(up(i,j,k,:), p(i,j,k,:), i, j, k)
+        end do
+      end do
+    end do
+    !$OMP END PARALLEL DO
+  end subroutine advance_rk_stage
 
 
   ! ====================================================================

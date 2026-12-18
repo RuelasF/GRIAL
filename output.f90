@@ -144,6 +144,7 @@ contains
     write(unit_file, '(A,3(I0,1X))') 'grid_dimensions=', nx, ny, nz
     write(unit_file, '(A,2(ES24.16E3,1X))') 'radial_domain=', r_min, r_max
     write(unit_file, '(A,L1)') 'logarithmic_radial_grid=', use_log_r
+    if (r_shift > 0.0d0) write(unit_file, '(A,ES24.16E3)') 'r_shift=', r_shift
     write(unit_file, '(A,ES24.16E3)') 'final_time=', final_time
     write(unit_file, '(A,ES24.16E3)') 'cfl=', CFL
     write(unit_file, '(A,L1)') 'ppi_diagnostics=', do_ppi_diagnostics
@@ -313,11 +314,7 @@ contains
         end if
 
         do i = 1, nx_points
-          if (use_log_r) then
-            r_phys = exp(x_face(i - 1))
-          else
-            r_phys = x_face(i - 1)
-          end if
+          r_phys = radius_from_x(x_face(i - 1))
 
           select case(trim(geom_type))
             case('Spherical', 'Spheroidal')
@@ -372,11 +369,7 @@ contains
 
     point_id = 0
     do i = 0, nx
-      if (use_log_r) then
-        r_phys = exp(x_face(i))
-      else
-        r_phys = x_face(i)
-      end if
+      r_phys = radius_from_x(x_face(i))
 
       north_id(i) = point_id
       call vtk_polar_position(r_phys, 0.0d0, z_face(0), geometry_spin, position)
@@ -495,7 +488,7 @@ contains
           do i = 1, nx
             var_buffer(i, j, k) = p(i,j,k,eq)
             if (use_log_r .and. eq == eq_vx) then
-              var_buffer(i, j, k) = var_buffer(i, j, k) * exp(x(i))
+              var_buffer(i, j, k) = var_buffer(i, j, k) * radial_jacobian_at(x(i))
             end if
           end do
         end do
@@ -522,7 +515,7 @@ contains
       do j = 1, ny
         do i = 1, nx
           var_buffer(i, j, k) = beta_c(1, i, j)
-          if (use_log_r) var_buffer(i, j, k) = var_buffer(i, j, k) * exp(x(i))
+          if (use_log_r) var_buffer(i, j, k) = var_buffer(i, j, k) * radial_jacobian_at(x(i))
         end do
       end do
     end do
@@ -558,6 +551,7 @@ contains
     integer :: unit_file, io_status
     character(len=512) :: file_name
     character(len=12), parameter :: checkpoint_magic = 'GRHDCP_V7'
+    character(len=12), parameter :: shifted_magic = 'GRHDCP_V10'
 
     write(file_name, '(A, "/checkpoint_", A, "_step_", I9.9, ".rst")') &
       trim(output_folder), trim(scheme_name), step_num
@@ -566,7 +560,11 @@ contains
     unit_file = 20
     open(unit_file, file=file_name, status='replace', action='write', form='unformatted', iostat=io_status)
     if (io_status == 0) then
-      write(unit_file) checkpoint_magic
+      if (r_shift > 0.0d0) then
+        write(unit_file) shifted_magic
+      else
+          write(unit_file) checkpoint_magic
+      end if
       ! Topología de malla 3D y profundidad de fantasmas
       write(unit_file) nghost, nx, ny, nz
 
@@ -599,6 +597,7 @@ contains
       write(unit_file) perturbation_time, perturbation_amplitude, perturbation_mode
       ! V6 añade umbrales; evita reanudar una corrida B silenciosamente con A.
       write(unit_file) shock_sensor_thresholds
+      if (r_shift > 0.0d0) write(unit_file) r_shift
 
       ! Estado temporal de la simulación
       write(unit_file) current_time
@@ -615,7 +614,7 @@ contains
   subroutine read_checkpoint_metadata(unit_file)
     integer, intent(in) :: unit_file
     integer :: io_status
-    logical :: is_v2, is_v3, is_v4, is_v5, is_v6, is_v7, is_versioned
+    logical :: is_v2, is_v3, is_v4, is_v5, is_v6, has_fm_parameters, is_shifted, is_versioned
     character(len=12) :: checkpoint_magic
     character(len=12), parameter :: checkpoint_magic_v2 = 'GRHDCP_V2'
     character(len=12), parameter :: checkpoint_magic_v3 = 'GRHDCP_V3'
@@ -623,6 +622,7 @@ contains
     character(len=12), parameter :: checkpoint_magic_v5 = 'GRHDCP_V5'
     character(len=12), parameter :: checkpoint_magic_v6 = 'GRHDCP_V6'
     character(len=12), parameter :: checkpoint_magic_v7 = 'GRHDCP_V7'
+    character(len=12), parameter :: shifted_magic = 'GRHDCP_V10'
 
     read(unit_file, iostat=io_status) checkpoint_magic
     is_v2 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v2)
@@ -630,9 +630,10 @@ contains
     is_v4 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v4)
     is_v5 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v5)
     is_v6 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v6)
-    is_v7 = (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v7)
-    is_versioned = is_v2 .or. is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. is_v7
-    checkpoint_uses_soa_layout = is_v5 .or. is_v6 .or. is_v7
+    is_shifted = (io_status == 0 .and. checkpoint_magic == shifted_magic)
+    has_fm_parameters = is_shifted .or. (io_status == 0 .and. checkpoint_magic == checkpoint_magic_v7)
+    is_versioned = is_v2 .or. is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. has_fm_parameters
+    checkpoint_uses_soa_layout = is_v5 .or. is_v6 .or. has_fm_parameters
     if (.not. is_versioned) rewind(unit_file)
 
     ! Topología de malla
@@ -649,7 +650,7 @@ contains
       a_spin = 0.0d0
       print *, 'WARNING: legacy checkpoint has no Kerr spin; assuming a = 0.'
     end if
-    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. is_v7) then
+    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. has_fm_parameters) then
       read(unit_file) use_log_r, use_shock_sensor, do_gw_extraction, &
                       do_mdot_extraction, do_ppi_diagnostics
     else
@@ -670,18 +671,18 @@ contains
     case(11); case_name='FontDaigneSag'
     case(12); case_name='FontDaigne3D'
     case(13:15)
-      if (.not.is_v7) error stop 'FM requires a V7 checkpoint with separate FD/FM parameters'
+      if (.not.has_fm_parameters) error stop 'FM requires a checkpoint with separate FD/FM parameters'
     end select
 
     read(unit_file) rec_method_id, tvd_limiter_id, riemann_solver_id
 
-    if (is_v4 .or. is_v5 .or. is_v6 .or. is_v7) then
-      call read_checkpoint_initial_parameters(unit_file,is_v7)
+    if (is_v4 .or. is_v5 .or. is_v6 .or. has_fm_parameters) then
+      call read_checkpoint_initial_parameters(unit_file,has_fm_parameters)
     else if (case_id == 5 .or. case_id == 7 .or. case_id == 8) then
       write(*,'(A)') 'WARNING: legacy checkpoint lacks case-specific boundary parameters; using defaults.'
     end if
 
-    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. is_v7) then
+    if (is_v3 .or. is_v4 .or. is_v5 .or. is_v6 .or. has_fm_parameters) then
       read(unit_file) apply_perturbation, perturbation_applied
       read(unit_file) perturbation_type, perturbation_seed, diagnostic_stride
       read(unit_file) perturbation_time, perturbation_amplitude, perturbation_mode
@@ -689,7 +690,9 @@ contains
       perturbation_applied = .false.
     end if
     shock_sensor_thresholds = SENSOR_DEFAULTS
-    if (is_v6 .or. is_v7) read(unit_file) shock_sensor_thresholds
+    if (is_v6 .or. has_fm_parameters) read(unit_file) shock_sensor_thresholds
+    r_shift = 0.0d0
+    if (is_shifted) read(unit_file) r_shift
   end subroutine read_checkpoint_metadata
 
   subroutine read_checkpoint_state(unit_file, step_num, current_time)
@@ -937,10 +940,11 @@ contains
 
   pure subroutine gw_cartesian_kinematics(r_phys, theta, phi, spin, alpha, beta, &
                                           eulerian_velocity, logarithmic_r, &
-                                          position, velocity, flat_jacobian)
+                                          position, velocity, flat_jacobian, radial_jacobian)
     real*8, intent(in) :: r_phys, theta, phi, spin, alpha
     real*8, intent(in) :: beta(3), eulerian_velocity(3)
     logical, intent(in) :: logarithmic_r
+    real*8, intent(in), optional :: radial_jacobian
     real*8, intent(out) :: position(3), velocity(3), flat_jacobian
     real*8 :: coordinate_rates(3)
     real*8 :: sin_theta, cos_theta, sin_phi, cos_phi, sigma
@@ -949,7 +953,13 @@ contains
     ! Las primitivas son velocidades eulerianas. Finn--Evans necesita las
     ! tasas coordenadas para construir velocidades cartesianas.
     coordinate_rates = alpha * eulerian_velocity - beta
-    if (logarithmic_r) coordinate_rates(1) = r_phys * coordinate_rates(1)
+    if (logarithmic_r) then
+      if (present(radial_jacobian)) then
+        coordinate_rates(1) = radial_jacobian * coordinate_rates(1)
+      else
+        coordinate_rates(1) = r_phys * coordinate_rates(1)
+      end if
+    end if
 
     sin_theta = sin(theta)
     cos_theta = cos(theta)
@@ -1022,11 +1032,7 @@ contains
     do k = 1, nz
       do j = 1, ny
         do i = 1, nx
-          if (use_log_r) then
-            r = exp(x(i))
-          else
-            r = x(i)
-          end if
+          r = radius_from_x(x(i))
 
           ! El proxy representa únicamente la materia del disco exterior. La
           ! stress formula newtoniana no modela la desconexión causal del
@@ -1048,14 +1054,13 @@ contains
           alpha = alpha_c(i,j)
           beta = beta_c(:,i,j)
           eulerian_velocity = p(i,j,k,eq_vx:eq_vz)
+          radial_grid_jacobian = radial_jacobian_at(x(i))
           call gw_cartesian_kinematics(r, th, phi, geometry_spin, alpha, beta, &
                                        eulerian_velocity, use_log_r, position, &
-                                       cartesian_velocity, flat_jacobian)
+                                       cartesian_velocity, flat_jacobian, radial_grid_jacobian)
 
           ! d^3X usa el Jacobiano cartesiano plano de las coordenadas KS,
           ! tal como requiere la aproximación cuadrupolar de campo débil.
-          radial_grid_jacobian = 1.0d0
-          if (use_log_r) radial_grid_jacobian = r
           dV = flat_jacobian * radial_grid_jacobian * dx * dy * dz
 
           ! A orden newtoniano el potencial exterior sólo contiene el
@@ -1385,11 +1390,7 @@ contains
         if (diff > err_Linf) then
           err_Linf = diff
           idx_max_err = i
-          if (use_log_r) then
-            x_max_err = exp(x(i))
-          else
-            x_max_err = x(i)
-          end if
+          x_max_err = radius_from_x(x(i))
         end if
       end do
       deallocate(p_conv)
@@ -1409,11 +1410,7 @@ contains
         if (diff > err_Linf) then
           err_Linf = diff
           idx_max_err = i
-          if (use_log_r) then
-            x_max_err = exp(x(i))
-          else
-            x_max_err = x(i)
-          end if
+          x_max_err = radius_from_x(x(i))
         end if
       end do
       file_name = trim(output_folder) // '/dust_convergence_' // trim(scheme_name) // '.dat'

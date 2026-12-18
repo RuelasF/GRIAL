@@ -48,6 +48,13 @@ program test_gw_geometry
   call check_vector('log-grid transport velocity', velocity_log, velocity, &
                     1.0d-14, failures)
 
+  beta_log(1) = beta(1) / (r + 5.0d0)
+  eulerian_velocity_log(1) = eulerian_velocity(1) / (r + 5.0d0)
+  call gw_cartesian_kinematics(r, theta, phi, spin, alpha, beta_log, &
+                               eulerian_velocity_log, .true., position_log, &
+                               velocity_log, jacobian_dummy, radial_jacobian=r + 5.0d0)
+  call check_vector('shifted-log transport velocity', velocity_log, velocity, 1.0d-14, failures)
+
   r = 4.3d0
   theta = 1.1d0
   phi = 0.7d0

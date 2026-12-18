@@ -433,7 +433,7 @@ contains
           end if
 
           do k = 1, neq
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 0) then
+            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 0) then
               q_L(k, i) = prim_1d(k, i)
               q_R(k, i) = prim_1d(k, i+1)
             else if (prim_1d(eq_de, i) <= atm_factor * rho_floor .or. prim_1d(eq_de, i+1) <= atm_factor * rho_floor) then
@@ -500,7 +500,7 @@ contains
 
           do k = 1, neq
 
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 0) then
+            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 0) then
               q_L(k, i) = prim_1d(k, i)
               q_R(k, i) = prim_1d(k, i+1)
 
@@ -534,7 +534,7 @@ contains
         do i = 0, nodes
           do k = 1, neq
             ! Fronteras Geométricas Estrictas (Ahora incluye protección polar)
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 0) then
+            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 0) then
               q_L(k, i) = prim_1d(k, i)
               q_R(k, i) = prim_1d(k, i+1)
             else
@@ -579,7 +579,7 @@ contains
 
           do k = 1, neq
 
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 0) then
+            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 0) then
               q_L(k, i) = prim_1d(k, i)
               q_R(k, i) = prim_1d(k, i+1)
 
@@ -601,8 +601,8 @@ contains
               q_R(k, i) = prim_1d(k, i+1) - 0.5d0 * tvd_slope(s_min_R, s_max_R, LIM_MC)
 
             else if (p_jump >= p_tol_weno .or. rho_jump >= rho_tol_weno .or. &
-                    (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 3) .or. &
-                    (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_Y .and. (i <= 2 .or. i >= nodes - 2))) then
+                    (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 3) .or. &
+                    (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_Y .and. (y_cell_offset+i <= 2 .or. y_cells_above+nodes-i <= 2))) then
               q_L(k, i) = weno3_interface(prim_1d(k, i-1 : i+1))
               q_R(k, i) = weno3_interface(prim_1d(k, i+2 : i : -1))
 
@@ -619,7 +619,7 @@ contains
         do i = 0, nodes
           do k = 1, neq
             ! Fronteras Geométricas Estrictas
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 0) then
+            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 0) then
               q_L(k, i) = prim_1d(k, i)
               q_R(k, i) = prim_1d(k, i+1)
             else
@@ -664,7 +664,7 @@ contains
           do k = 1, neq
 
             ! 1. Frontera Radial Interna Estricta (DIR_X)
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 0) then
+            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 0) then
               q_L(k, i) = prim_1d(k, i)
               q_R(k, i) = prim_1d(k, i+1)
 
@@ -709,7 +709,7 @@ contains
       !$OMP PARALLEL DO PRIVATE(k, i)
         do i = 0, nodes
           do k = 1, neq
-            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. i <= 0) then
+            if (trim(metric_type) /= 'Minkowski' .and. sweep_dir == DIR_X .and. x_cell_offset+i <= 0) then
               q_L(k, i) = prim_1d(k, i)
               q_R(k, i) = prim_1d(k, i+1)
             else
@@ -751,7 +751,7 @@ contains
     counts=0_int64
     do face=0,nodes
       method=rec_method_id
-      radial_edge=trim(metric_type) /= 'Minkowski' .and. direction == DIR_X .and. face <= 0
+      radial_edge=trim(metric_type) /= 'Minkowski' .and. direction == DIR_X .and. x_cell_offset+face <= 0
       if (method /= REC_GODUNOV .and. use_shock_sensor) then
         pmin=minval(prim(eq_pr,face-2:face+3))
         pmax=maxval(prim(eq_pr,face-2:face+3))
@@ -762,8 +762,8 @@ contains
         if (pmax > 1.0d3*p_floor) jp=(pmax-pmin)/max(pmin,p_floor)
         if (rmax > 1.0d3*rho_floor) jr=(rmax-rmin)/max(rmin,rho_floor)
         near_geometry=rec_method_id == REC_MP5 .and. trim(metric_type) /= 'Minkowski' .and. &
-          ((direction == DIR_X .and. face <= 3) .or. &
-           (direction == DIR_Y .and. (face <= 2 .or. face >= nodes-2)))
+          ((direction == DIR_X .and. x_cell_offset+face <= 3) .or. &
+           (direction == DIR_Y .and. (y_cell_offset+face <= 2 .or. y_cells_above+nodes-face <= 2)))
         if (radial_edge .or. min(prim(eq_de,face),prim(eq_de,face+1)) <= shock_sensor_thresholds(7)*rho_floor .or. &
             jp >= pg .or. jr >= rg) then
           method=REC_GODUNOV

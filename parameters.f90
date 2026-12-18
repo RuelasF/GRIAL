@@ -202,6 +202,8 @@ contains
         call parse_real_value(value, z_max, file_name, line_number)
       case('logarithmic_r')
         call parse_logical_value(value, use_log_r, file_name, line_number)
+      case('r_shift')
+        call parse_real_value(value, r_shift, file_name, line_number)
       case('sod_interface')
         call parse_real_value(value, sod_interface, file_name, line_number)
       case('sod_density_left')
@@ -386,7 +388,7 @@ contains
     character(len=*), intent(in) :: file_name
     real*8 :: spin_tolerance
 
-    if (.not. all([ieee_is_finite(r_min), ieee_is_finite(r_max), &
+    if (.not. all([ieee_is_finite(r_min), ieee_is_finite(r_max), ieee_is_finite(r_shift), &
                    ieee_is_finite(y_min), ieee_is_finite(y_max), &
                    ieee_is_finite(z_min), ieee_is_finite(z_max), &
                    ieee_is_finite(adb_idx), ieee_is_finite(bh_mass), &
@@ -412,6 +414,16 @@ contains
     if (is_polar_geometry(geom_type) .and. r_min <= 0.0d0) then
       call parameter_error(file_name, 0, &
                            'las geometrias spherical y spheroidal requieren r_min > 0')
+    end if
+    if (r_shift < 0.0d0) then
+      call parameter_error(file_name, 0, 'r_shift debe ser no negativo')
+    end if
+    if (r_shift > 0.0d0) then
+      if (.not. use_log_r) call parameter_error(file_name, 0, 'r_shift requiere logarithmic_r = true')
+      if (r_shift > huge(r_max) - r_max) call parameter_error(file_name, 0, 'r_max + r_shift fuera de rango')
+      if (radius_to_x(r_max) <= radius_to_x(r_min)) then
+        call parameter_error(file_name, 0, 'r_shift colapsa el dominio radial en punto flotante')
+      end if
     end if
     if (adb_idx <= 1.0d0) then
       call parameter_error(file_name, 0, 'adiabatic_index debe ser mayor que 1')
@@ -567,6 +579,11 @@ contains
           abs(jet_ambient_velocity) >= 1.0d0 .or. abs(jet_velocity) >= 1.0d0) then
         call parameter_error(file_name, 0, 'parametros invalidos para el jet')
       end if
+      if (trim(geom_type) == 'Cylindrical' .and. ny > 1) then
+        if (r_min < 0.0d0 .or. abs((y_max-y_min)-2.0d0*pi) > angular_tolerance .or. &
+            (r_min == 0.0d0 .and. mod(ny,2) /= 0)) &
+          call parameter_error(file_name, 0, 'jet cilindrico 3D requiere r_min >= 0, 2 pi en Y y ny par si r_min=0')
+      end if
     case(6)
       if (advected_wave_density <= abs(advected_wave_amplitude) .or. &
           advected_wave_pressure <= 0.0d0 .or. abs(advected_wave_speed) >= 1.0d0 .or. &
@@ -680,6 +697,7 @@ contains
                                     'Geometria:', trim(geom_type)
     write(*,'(A,3(I0,1X))') 'Malla nx ny nz: ', nx, ny, nz
     write(*,'(A,2(ES13.5,1X))') 'r_min r_max: ', r_min, r_max
+    if (r_shift > 0.0d0) write(*,'(A,ES24.16E3)') 'r_shift: ', r_shift
     if (is_polar_geometry(geom_type)) then
       write(*,'(A,2(F10.6,1X))') 'theta_min theta_max [pi]: ', y_min/pi, y_max/pi
       write(*,'(A,2(F10.6,1X))') 'phi_min phi_max [pi]: ', z_min/pi, z_max/pi

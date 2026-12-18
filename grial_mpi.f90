@@ -1,0 +1,246 @@
+program grial_mpi
+  use mpi_f08, only: MPI_Init_thread, MPI_Comm_rank, MPI_Comm_size, MPI_Allreduce, &
+                     MPI_Sendrecv, MPI_Finalize, MPI_Wtime, MPI_COMM_WORLD, &
+                     MPI_THREAD_FUNNELED, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_STATUS_IGNORE, MPI_PROC_NULL
+  use variables, only: nx, ny, nz, x_cell_offset, y_cell_offset, z_cell_offset, nghost, neq, eq_vx, eq_vy, p, u, up, rhs, &
+                       n_steps, integration_time, dt, final_time, case_id, do_restart, geom_type, r_min
+  use parameters, only: read_parameter_header
+  use initialization, only: initialize_problem
+  use conditions, only: set_boundary_conditions
+  use equations, only: prim_to_cons
+  use evolution, only: calc_rhs, advance_rk_stage, update_adaptive_dt
+  implicit none
+
+  integer :: provided, rank, ranks, left_rank, right_rank, i, j, k, rk, state_unit
+  character(len=1024) :: parameter_file
+  integer :: blocks(3), ix, iy, iz, row, axial_stride, lower_rank, upper_rank, back_rank, front_rank
+  integer :: opposite_pole_rank, opposite_axis_rank, polar_base
+  integer :: axis, arg_status, read_status
+  logical :: split_torus_phi, cylindrical_jet, split_jet_axis
+  character(len=48) :: state_file
+  character(len=32) :: block_arg
+  real*8 :: dt_cfl, loop_start
+  real*8, allocatable :: send_halo(:,:,:,:), recv_halo(:,:,:,:)
+  real*8, allocatable :: send_polar(:,:,:,:), recv_polar(:,:,:,:)
+  real*8, allocatable :: send_axial(:,:,:,:), recv_axial(:,:,:,:)
+
+  call MPI_Init_thread(MPI_THREAD_FUNNELED, provided)
+  call MPI_Comm_rank(MPI_COMM_WORLD, rank)
+  call MPI_Comm_size(MPI_COMM_WORLD, ranks)
+  if (provided < MPI_THREAD_FUNNELED) call invalid_layout('Se requiere MPI_THREAD_FUNNELED.')
+  blocks = [ranks, 1, 1]
+  select case(command_argument_count())
+  case(1)
+    ! La invocación original reparte sólo X.
+  case(3,4)
+    do axis = 1, command_argument_count()-1
+      call get_command_argument(axis+1, block_arg, status=arg_status)
+      if (arg_status /= 0 .or. len_trim(block_arg) == 0 .or. verify(trim(block_arg), '0123456789') /= 0) &
+        call invalid_layout('Los rangos por direccion deben ser enteros positivos.')
+      read(block_arg, *, iostat=read_status) blocks(axis)
+      if (read_status /= 0 .or. blocks(axis) < 1) &
+        call invalid_layout('Los rangos por direccion deben ser enteros positivos.')
+    end do
+  case default
+    call invalid_layout('Indique rangos_x rangos_y y opcionalmente rangos_z.')
+  end select
+  if (mod(ranks, blocks(1)) /= 0) call invalid_layout('El producto del reparto debe coincidir con los rangos MPI.')
+  if (mod(ranks/blocks(1), blocks(2)) /= 0 .or. ranks/blocks(1)/blocks(2) /= blocks(3)) &
+    call invalid_layout('El producto del reparto debe coincidir con los rangos MPI.')
+
+  ix = mod(rank, blocks(1))
+  row = rank / blocks(1)
+  iy = mod(row, blocks(2))
+  iz = row / blocks(2)
+  axial_stride = blocks(1)*blocks(2)
+  call get_command_argument(1, parameter_file)
+  call read_parameter_header(trim(parameter_file))
+  if (do_restart) error stop 'grial_mpi requiere un arranque en frio.'
+  call initialize_problem(trim(parameter_file), .false., radial_rank=ix, radial_ranks=blocks(1), &
+                          polar_rank=iy, polar_ranks=blocks(2), axial_rank=iz, axial_ranks=blocks(3))
+  split_torus_phi = blocks(3) > 1 .and. (case_id == 12 .or. case_id == 15)
+  cylindrical_jet = case_id == 5 .and. trim(geom_type) == 'Cylindrical'
+  split_jet_axis = cylindrical_jet .and. blocks(2) > 1 .and. ix == 0 .and. r_min == 0.0d0
+
+  left_rank = MPI_PROC_NULL
+  right_rank = MPI_PROC_NULL
+  if (case_id == 4 .or. case_id == 6) then
+    ! KHI y convergencia son periódicos también en X.
+    left_rank = row*blocks(1) + modulo(ix-1, blocks(1))
+    right_rank = row*blocks(1) + modulo(ix+1, blocks(1))
+  else
+    if (ix > 0) left_rank = rank - 1
+    if (ix < blocks(1)-1) right_rank = rank + 1
+  end if
+  allocate(send_halo(nghost,ny,nz,neq), recv_halo(nghost,ny,nz,neq))
+  polar_base = iz*axial_stride + ix
+  if (split_jet_axis) opposite_axis_rank = polar_base + modulo(iy+blocks(2)/2, blocks(2))*blocks(1)
+
+  lower_rank = MPI_PROC_NULL
+  upper_rank = MPI_PROC_NULL
+  if (blocks(2) > 1) then
+    if (cylindrical_jet .or. all(case_id /= [5, 11, 12, 14, 15])) then
+      lower_rank = polar_base + modulo(iy-1, blocks(2))*blocks(1)
+      upper_rank = polar_base + modulo(iy+1, blocks(2))*blocks(1)
+    else
+      if (iy > 0) lower_rank = rank - blocks(1)
+      if (iy < blocks(2)-1) upper_rank = rank + blocks(1)
+    end if
+  end if
+  if (blocks(2) > 1 .or. split_torus_phi) &
+    allocate(send_polar(nx,nghost,nz,neq), recv_polar(nx,nghost,nz,neq))
+  if (split_torus_phi) then
+    ! En cada polo, la media vuelta en phi cae entera en otro bloque del mismo anillo.
+    opposite_pole_rank = modulo(rank, axial_stride) + modulo(iz+blocks(3)/2, blocks(3))*axial_stride
+  end if
+
+  back_rank = MPI_PROC_NULL
+  front_rank = MPI_PROC_NULL
+  if (blocks(3) > 1) then
+    if (case_id == 4 .or. case_id == 10 .or. case_id == 13 .or. split_torus_phi) then
+      back_rank = modulo(rank, axial_stride) + modulo(iz-1, blocks(3))*axial_stride
+      front_rank = modulo(rank, axial_stride) + modulo(iz+1, blocks(3))*axial_stride
+    else
+      if (iz > 0) back_rank = rank - axial_stride
+      if (iz < blocks(3)-1) front_rank = rank + axial_stride
+    end if
+    allocate(send_axial(nx,ny,nghost,neq), recv_axial(nx,ny,nghost,neq))
+  end if
+
+  if (rank == 0) write(*,'(A,2(1X,I0))') 'MPI blocks X Y', blocks(1:2)
+  if (rank == 0 .and. blocks(3) > 1) write(*,'(A,1X,I0)') 'MPI blocks Z', blocks(3)
+  call update_adaptive_dt()
+  call MPI_Allreduce(dt, dt_cfl, 1, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_COMM_WORLD)
+  if (rank == 0) write(*,'(A,1X,ES25.17E3)') 'MPI dt_cfl', dt_cfl
+
+  write(state_file, '("grial_rank",I0,".bin")') rank
+  open(newunit=state_unit, file=state_file, status='new', action='write', access='stream', form='unformatted')
+  !$OMP PARALLEL DO PRIVATE(i,j,k)
+  do k = 1, nz
+    do j = 1, ny
+      do i = 1, nx
+        call prim_to_cons(p(i,j,k,:), up(i,j,k,:), i, j, k)
+      end do
+    end do
+  end do
+  !$OMP END PARALLEL DO
+
+  n_steps = 0
+  integration_time = 0.0d0
+  loop_start = MPI_Wtime()
+  do while (integration_time < final_time)
+    dt = dt_cfl
+    if (integration_time + dt > final_time) dt = final_time - integration_time
+    n_steps = n_steps + 1
+    integration_time = integration_time + dt
+    if (rank == 0) write(*,'(A,I0,2(1X,ES25.17E3))') 'MPI step ', n_steps, dt, integration_time
+    !$OMP PARALLEL DO PRIVATE(i,j,k)
+    do k = 1, nz
+      do j = 1, ny
+        do i = 1, nx
+          u(i,j,k,:) = up(i,j,k,:)
+        end do
+      end do
+    end do
+    !$OMP END PARALLEL DO
+    do rk = 1, 3
+      call exchange_radial_halos()
+      if (blocks(2) > 1) call exchange_polar_halos()
+      if (blocks(3) > 1) call exchange_axial_halos()
+      if (split_torus_phi) call exchange_pole_halos()
+      if (split_jet_axis) call exchange_jet_axis_halos()
+      call set_boundary_conditions(p, left_rank == MPI_PROC_NULL .and. .not. split_jet_axis, right_rank == MPI_PROC_NULL, &
+                                   lower_rank == MPI_PROC_NULL .and. .not. split_torus_phi, &
+                                   upper_rank == MPI_PROC_NULL .and. .not. split_torus_phi, &
+                                   back_rank == MPI_PROC_NULL, front_rank == MPI_PROC_NULL)
+      call calc_rhs(p, rhs)
+      call advance_rk_stage(rk)
+    end do
+  end do
+  write(*,'(A,I0,1X,ES25.17E3)') 'MPI loop ', rank, MPI_Wtime()-loop_start
+
+  ! Cabecera seguida de conservadas y primitivas en orden Fortran, sin fantasmas.
+  write(state_unit) x_cell_offset, nx, ny, nz
+  if (blocks(2) > 1) write(state_unit) y_cell_offset
+  if (blocks(3) > 1) write(state_unit) z_cell_offset
+  write(state_unit) up, p(1:nx,1:ny,1:nz,:)
+  close(state_unit)
+  call MPI_Finalize()
+
+contains
+
+  subroutine invalid_layout(message)
+    character(len=*), intent(in) :: message
+    if (rank == 0) then
+      print *, message
+      print *, 'Uso: mpirun -np procesos ./grial_mpi archivo.par [rangos_x rangos_y [rangos_z]]'
+    end if
+    call MPI_Finalize()
+    stop 1
+  end subroutine invalid_layout
+
+  subroutine exchange_radial_halos()
+    send_halo = p(nx-nghost+1:nx,1:ny,1:nz,:)
+    call MPI_Sendrecv(send_halo, size(send_halo), MPI_DOUBLE_PRECISION, right_rank, 0, &
+                      recv_halo, size(recv_halo), MPI_DOUBLE_PRECISION, left_rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+    if (left_rank /= MPI_PROC_NULL) p(1-nghost:0,1:ny,1:nz,:) = recv_halo
+
+    send_halo = p(1:nghost,1:ny,1:nz,:)
+    call MPI_Sendrecv(send_halo, size(send_halo), MPI_DOUBLE_PRECISION, left_rank, 1, &
+                      recv_halo, size(recv_halo), MPI_DOUBLE_PRECISION, right_rank, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+    if (right_rank /= MPI_PROC_NULL) p(nx+1:nx+nghost,1:ny,1:nz,:) = recv_halo
+  end subroutine exchange_radial_halos
+
+  subroutine exchange_jet_axis_halos()
+    send_halo = p(nghost:1:-1,1:ny,1:nz,:)
+    call MPI_Sendrecv(send_halo, size(send_halo), MPI_DOUBLE_PRECISION, opposite_axis_rank, 8, &
+                      recv_halo, size(recv_halo), MPI_DOUBLE_PRECISION, opposite_axis_rank, 8, &
+                      MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+    recv_halo(:,:,:,eq_vx) = -recv_halo(:,:,:,eq_vx)
+    p(1-nghost:0,1:ny,1:nz,:) = recv_halo
+  end subroutine exchange_jet_axis_halos
+
+  subroutine exchange_polar_halos()
+    ! Cada RHS barre líneas de un eje. Sólo las caras, sin esquinas, alimentan sus plantillas.
+    send_polar = p(1:nx,ny-nghost+1:ny,1:nz,:)
+    call MPI_Sendrecv(send_polar, size(send_polar), MPI_DOUBLE_PRECISION, upper_rank, 2, &
+                      recv_polar, size(recv_polar), MPI_DOUBLE_PRECISION, lower_rank, 2, MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+    if (lower_rank /= MPI_PROC_NULL) p(1:nx,1-nghost:0,1:nz,:) = recv_polar
+
+    send_polar = p(1:nx,1:nghost,1:nz,:)
+    call MPI_Sendrecv(send_polar, size(send_polar), MPI_DOUBLE_PRECISION, lower_rank, 3, &
+                      recv_polar, size(recv_polar), MPI_DOUBLE_PRECISION, upper_rank, 3, MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+    if (upper_rank /= MPI_PROC_NULL) p(1:nx,ny+1:ny+nghost,1:nz,:) = recv_polar
+  end subroutine exchange_polar_halos
+
+  subroutine exchange_pole_halos()
+    if (lower_rank == MPI_PROC_NULL) then
+      send_polar = p(1:nx,nghost:1:-1,1:nz,:)
+      call MPI_Sendrecv(send_polar, size(send_polar), MPI_DOUBLE_PRECISION, opposite_pole_rank, 6, &
+                        recv_polar, size(recv_polar), MPI_DOUBLE_PRECISION, opposite_pole_rank, 6, &
+                        MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+      recv_polar(:,:,:,eq_vy) = -recv_polar(:,:,:,eq_vy)
+      p(1:nx,1-nghost:0,1:nz,:) = recv_polar
+    end if
+    if (upper_rank == MPI_PROC_NULL) then
+      send_polar = p(1:nx,ny:ny-nghost+1:-1,1:nz,:)
+      call MPI_Sendrecv(send_polar, size(send_polar), MPI_DOUBLE_PRECISION, opposite_pole_rank, 7, &
+                        recv_polar, size(recv_polar), MPI_DOUBLE_PRECISION, opposite_pole_rank, 7, &
+                        MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+      recv_polar(:,:,:,eq_vy) = -recv_polar(:,:,:,eq_vy)
+      p(1:nx,ny+1:ny+nghost,1:nz,:) = recv_polar
+    end if
+  end subroutine exchange_pole_halos
+
+  subroutine exchange_axial_halos()
+    send_axial = p(1:nx,1:ny,nz-nghost+1:nz,:)
+    call MPI_Sendrecv(send_axial, size(send_axial), MPI_DOUBLE_PRECISION, front_rank, 4, &
+                      recv_axial, size(recv_axial), MPI_DOUBLE_PRECISION, back_rank, 4, MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+    if (back_rank /= MPI_PROC_NULL) p(1:nx,1:ny,1-nghost:0,:) = recv_axial
+
+    send_axial = p(1:nx,1:ny,1:nghost,:)
+    call MPI_Sendrecv(send_axial, size(send_axial), MPI_DOUBLE_PRECISION, back_rank, 5, &
+                      recv_axial, size(recv_axial), MPI_DOUBLE_PRECISION, front_rank, 5, MPI_COMM_WORLD, MPI_STATUS_IGNORE)
+    if (front_rank /= MPI_PROC_NULL) p(1:nx,1:ny,nz+1:nz+nghost,:) = recv_axial
+  end subroutine exchange_axial_halos
+end program grial_mpi

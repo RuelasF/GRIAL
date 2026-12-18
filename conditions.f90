@@ -166,11 +166,7 @@ contains
       do k = -nghost, nz+nghost
         do j = 1, ny
           do i = -nghost, nx+nghost
-            if (use_log_r) then
-              r_loc = exp(x(i))
-            else
-              r_loc = x(i)
-            end if
+            r_loc = radius_from_x(x(i))
             dist_sq = r_loc**2 + offaxis_radial_center**2 - &
                       2.0d0 * offaxis_radial_center * r_loc * &
                       cos(z(k) - offaxis_phi_center)
@@ -259,13 +255,8 @@ contains
     real*8, intent(out) :: prim_state(neq)
     real*8 :: r_loc, radial_jacobian, free_fall_speed
 
-    if (use_log_r) then
-      r_loc = exp(radial_coordinate)
-      radial_jacobian = r_loc
-    else
-      r_loc = radial_coordinate
-      radial_jacobian = 1.0d0
-    end if
+    r_loc = radius_from_x(radial_coordinate)
+    radial_jacobian = radial_jacobian_at(radial_coordinate)
     if (r_loc <= 0.0d0 .or. bh_mass <= 0.0d0 .or. &
         dust_accretion_constant >= 0.0d0) then
       write(*,*) 'CRITICAL ERROR: invalid stationary dust-accretion parameters.'
@@ -317,15 +308,14 @@ contains
     energy = h_c*sqrt(1.0d0-2.0d0*bh_mass/r_critical+u_c**2)
 
     do i = 1, size(prim_state,1)
-      r_loc = x(i)
-      if (use_log_r) r_loc = exp(x(i))
+      r_loc = radius_from_x(x(i))
       ur = -michel_inflow_speed(r_loc,r_critical,u_c,mass_flux,energy,k_poly)
       rho = mass_flux / (-r_loc**2*ur)
       pres = k_poly*rho**adb_idx
       rho_final = rho
       if (present(amp)) rho_final = rho + amp*exp(-0.5d0*((r_loc-30.0d0)/2.0d0)**2)
       ux = ur
-      if (use_log_r) ux = ur/r_loc
+      if (use_log_r) ux = ur/radial_jacobian_at(x(i))
 
       do k = 1, size(prim_state,3)
         do j = 1, size(prim_state,2)
@@ -471,11 +461,7 @@ contains
       do j = 1, local_ny
         do i = 1, local_nx
 
-          if (use_log_r) then
-            r_loc = exp(x(i))
-          else
-            r_loc = x(i)
-          end if
+          r_loc = radius_from_x(x(i))
 
           ! Usamos la caché de la métrica
           alpha = alpha_c(i,j)
@@ -533,11 +519,7 @@ contains
     l_ang = numerator_l / denominator_l
     if (.not. ieee_is_finite(l_ang)) return
 
-    if (use_log_r) then
-      coord_in = log(r_in)
-    else
-      coord_in = r_in
-    end if
+    coord_in = radius_to_x(r_in)
     call calculate_metric(coord_in, pi/2.0d0, alpha=alpha, beta=beta, gamma=g)
     call torus_metric_components(alpha, beta, g, g_tt, g_tphi)
 
@@ -557,8 +539,7 @@ contains
     omega_k = sqrt(bh_mass)/(r_in**1.5d0+a_spin*sqrt(bh_mass))
     if (.not.ieee_is_finite(omega_in) .or. omega_in <= omega_k) return
 
-    coord_in = r_max_dens
-    if (use_log_r) coord_in = log(r_max_dens)
+    coord_in = radius_to_x(r_max_dens)
     call calculate_metric(coord_in,pi/2.0d0,alpha=alpha,beta=beta,gamma=g)
     call torus_metric_components(alpha,beta,g,g_tt,g_tphi)
     omega_k = sqrt(bh_mass)/(r_max_dens**1.5d0+a_spin*sqrt(bh_mass))
@@ -653,8 +634,7 @@ contains
     ok=.false.; angular_L=0.0d0; W_in=0.0d0
     if (bh_mass<=0.0d0 .or. r_in<=0.0d0 .or. r_center<=r_in) return
     if (r_in<=event_horizon_radius(bh_mass,a_spin)) return
-    coord=r_center
-    if (use_log_r) coord=log(r_center)
+    coord=radius_to_x(r_center)
     call calculate_metric(coord,pi/2.0d0,alpha=alpha,beta=beta,gamma=g)
     call torus_metric_components(alpha,beta,g,g_tt,g_tphi)
     omega_k=sqrt(bh_mass)/(r_center**1.5d0+a_spin*sqrt(bh_mass))
@@ -664,8 +644,7 @@ contains
     if (.not.ieee_is_finite(angular_L) .or. angular_L<=0.0d0) return
     call fishbone_moncrief_orbit(alpha,beta,g,angular_L,W_center,omega,orbit_ok)
     if (.not.orbit_ok) return
-    coord=r_in
-    if (use_log_r) coord=log(r_in)
+    coord=radius_to_x(r_in)
     call calculate_metric(coord,pi/2.0d0,alpha=alpha,beta=beta,gamma=g)
     call fishbone_moncrief_orbit(alpha,beta,g,angular_L,W_in,omega,orbit_ok)
     if (.not.orbit_ok) return
@@ -922,11 +901,27 @@ contains
 
   ! Subrutina: set_boundary_conditions
   ! Propósito: Rellena las "celdas fantasma" preservando la topología del dominio en 3D.
-  subroutine set_boundary_conditions(q_state)
+  subroutine set_boundary_conditions(q_state, fill_left, fill_right, fill_lower, fill_upper, fill_z_min, fill_z_max)
     implicit none
     real*8, intent(inout) :: q_state(-nghost:nx+nghost,-nghost:ny+nghost,-nghost:nz+nghost,neq)
-    integer :: i, j, k, g, k_shift
+    logical, intent(in), optional :: fill_left, fill_right, fill_lower, fill_upper, fill_z_min, fill_z_max
+    logical :: left_edge, right_edge, lower_edge, upper_edge, at_z_min, at_z_max, cylindrical_jet
+    integer :: i, j, k, g, k_shift, j_shift
     real*8 :: dust_state(neq)
+
+    ! En MPI los halos de vecinos ya están cargados.
+    left_edge = .true.
+    right_edge = .true.
+    if (present(fill_left)) left_edge = fill_left
+    if (present(fill_right)) right_edge = fill_right
+    lower_edge = .true.
+    upper_edge = .true.
+    if (present(fill_lower)) lower_edge = fill_lower
+    if (present(fill_upper)) upper_edge = fill_upper
+    at_z_min = .true.
+    at_z_max = .true.
+    if (present(fill_z_min)) at_z_min = fill_z_min
+    if (present(fill_z_max)) at_z_max = fill_z_max
 
     select case(trim(case_name))
     case('OffAxis', '9', 'FontDaigneEqu', '10', 'FontDaigneSag', '11', 'FontDaigne3D', '12', 'FishMoncEqu', '13', 'FishMoncSag', '14', 'FishMonc3D', '15')
@@ -945,13 +940,17 @@ contains
 
     case('Sod', '1', 'Strong', '2', 'Shu', '3') ! Cajas 1D - Gradiente Cero (Outflow libre)
       do g = 1, nghost
-        q_state(1-g,:,:,:) = q_state(1,:,:,:)
-        q_state(nx+g,:,:,:) = q_state(nx,:,:,:)
+        if (left_edge) then
+          q_state(1-g,:,:,:) = q_state(1,:,:,:)
+        end if
+        if (right_edge) then
+          q_state(nx+g,:,:,:) = q_state(nx,:,:,:)
+        end if
       end do
 
       do g = 1, nghost
-        q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
-        q_state(:,ny+g,:,:) = q_state(:,g,:,:)
+        if (lower_edge) q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
+        if (upper_edge) q_state(:,ny+g,:,:) = q_state(:,g,:,:)
 
         q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
         q_state(:,:,nz+g,:) = q_state(:,:,g,:)
@@ -959,24 +958,31 @@ contains
 
     case('KHI', '4', 'Conv', '6') ! Fronteras periódicas
       do g = 1, nghost
-        q_state(1-g,:,:,:) = q_state(nx + 1 - g,:,:,:)
-        q_state(nx+g,:,:,:) = q_state(g,:,:,:)
+        if (left_edge) then
+          q_state(1-g,:,:,:) = q_state(nx + 1 - g,:,:,:)
+        end if
+        if (right_edge) then
+          q_state(nx+g,:,:,:) = q_state(g,:,:,:)
+        end if
 
-        q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
-        q_state(:,ny+g,:,:) = q_state(:,g,:,:)
+        if (lower_edge) q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
+        if (upper_edge) q_state(:,ny+g,:,:) = q_state(:,g,:,:)
 
-        q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
-        q_state(:,:,nz+g,:) = q_state(:,:,g,:)
+        if (at_z_min) q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
+        if (at_z_max) q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
 
-    case('Jet', '5') ! Slab Jet Cartesiano
+    case('Jet', '5')
+      cylindrical_jet = trim(geom_type) == 'Cylindrical' .and. ny > 1
 
-      ! Reseteamos fantasmas a ambiente
+      ! Las fronteras fisicas usan el ambiente. En el cilindro, phi es periodico.
       !$OMP PARALLEL DO PRIVATE(i, j, k)
       do k = -nghost, nz+nghost
         do j = -nghost, ny+nghost
           do i = -nghost, nx+nghost
-            if (i < 1 .or. i > nx .or. j < 1 .or. j > ny .or. k < 1 .or. k > nz) then
+            if ((left_edge .and. i < 1) .or. (right_edge .and. i > nx) .or. &
+                (.not. cylindrical_jet .and. ((lower_edge .and. j < 1) .or. (upper_edge .and. j > ny))) .or. &
+                (at_z_min .and. k < 1) .or. (at_z_max .and. k > nz)) then
                 q_state(i,j,k,eq_de) = jet_ambient_density
                 q_state(i,j,k,eq_pr) = jet_ambient_pressure
                 q_state(i,j,k,eq_vx:eq_vz) = 0.0d0
@@ -987,39 +993,54 @@ contains
       end do
       !$OMP END PARALLEL DO
 
-      ! 1. X -> REFLECTANTES
-      !$OMP PARALLEL DO PRIVATE(j, k, g)
-      do k = -nghost, nz+nghost
-        do j = -nghost, ny+nghost
-          do g = 1, nghost
-            q_state(1-g,j,k,:) = q_state(g,j,k,:)
-            q_state(1-g,j,k,eq_vx) = -q_state(g,j,k,eq_vx)
+      ! 1. X -> Reflexion. En r=0, cruzar el eje desplaza phi en pi.
+      if (left_edge) then
+        !$OMP PARALLEL DO PRIVATE(j, k, g, j_shift)
+        do k = -nghost, nz+nghost
+          do j = -nghost, ny+nghost
+            j_shift = j
+            if (cylindrical_jet .and. r_min == 0.0d0) j_shift = modulo(j-1+ny/2,ny)+1
+            do g = 1, nghost
+              q_state(1-g,j,k,:) = q_state(g,j_shift,k,:)
+              q_state(1-g,j,k,eq_vx) = -q_state(g,j_shift,k,eq_vx)
+            end do
           end do
         end do
-      end do
-      !$OMP END PARALLEL DO
+        !$OMP END PARALLEL DO
+      end if
 
       ! 2. Z -> TOBERA + OUTFLOW
       !$OMP PARALLEL DO PRIVATE(i, j, g)
       do j = -nghost, ny+nghost
         do i = -nghost, nx+nghost
           do g = 1, nghost
-            q_state(i,j,nz+g,:) = q_state(i,j,nz,:)
-            q_state(i,j,nz+g,eq_vz) = max(0.0d0, q_state(i,j,nz,eq_vz))
+            if (at_z_max) then
+              q_state(i,j,nz+g,:) = q_state(i,j,nz,:)
+              q_state(i,j,nz+g,eq_vz) = max(0.0d0, q_state(i,j,nz,eq_vz))
+            end if
 
-            if (x(i) <= jet_nozzle_radius) then
-              q_state(i,j,1-g,eq_de) = jet_density
-              q_state(i,j,1-g,eq_pr) = jet_pressure
-              q_state(i,j,1-g,eq_vx:eq_vy) = 0.0d0
-              q_state(i,j,1-g,eq_vz) = jet_velocity
-            else
-              q_state(i,j,1-g,:) = q_state(i,j,g,:)
-              q_state(i,j,1-g,eq_vz) = -q_state(i,j,g,eq_vz)
+            if (at_z_min) then
+              if (x(i) <= jet_nozzle_radius) then
+                q_state(i,j,1-g,eq_de) = jet_density
+                q_state(i,j,1-g,eq_pr) = jet_pressure
+                q_state(i,j,1-g,eq_vx:eq_vy) = 0.0d0
+                q_state(i,j,1-g,eq_vz) = jet_velocity
+              else
+                q_state(i,j,1-g,:) = q_state(i,j,g,:)
+                q_state(i,j,1-g,eq_vz) = -q_state(i,j,g,eq_vz)
+              end if
             end if
           end do
         end do
       end do
       !$OMP END PARALLEL DO
+
+      if (cylindrical_jet) then
+        do g = 1, nghost
+          if (lower_edge) q_state(:,1-g,:,:) = q_state(:,ny+1-g,:,:)
+          if (upper_edge) q_state(:,ny+g,:,:) = q_state(:,g,:,:)
+        end do
+      end if
 
     case('MichelA', '7')
       ! 1. Radial (X)
@@ -1027,8 +1048,12 @@ contains
       do k = 1, nz
         do j = 1, ny
           do g = 1, nghost
-            q_state(1-g,j,k,:) = q_state(1,j,k,:)
-            q_state(nx+g,j,k,:) = michel_injector(g,j,k,:)
+            if (left_edge) then
+              q_state(1-g,j,k,:) = q_state(1,j,k,:)
+            end if
+            if (right_edge) then
+              q_state(nx+g,j,k,:) = michel_injector(g,j,k,:)
+            end if
           end do
         end do
       end do
@@ -1036,8 +1061,8 @@ contains
 
       ! 2. Polar (Y) y Azimutal (Z)
       do g = 1, nghost
-        q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
-        q_state(:,ny+g,:,:) = q_state(:,g,:,:)
+        if (lower_edge) q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
+        if (upper_edge) q_state(:,ny+g,:,:) = q_state(:,g,:,:)
         q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
         q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
@@ -1046,21 +1071,25 @@ contains
       ! El borde interno es de salida hacia el agujero negro. En el borde
       ! externo se mantiene la solución analítica estacionaria como inyector.
       do g = 1, nghost
-        call evaluate_dust_accretion_state(x(nx+g), dust_state)
+        if (right_edge) call evaluate_dust_accretion_state(x(nx+g), dust_state)
         do k = 1, nz
           do j = 1, ny
-            q_state(1-g,j,k,:) = q_state(1,j,k,:)
-            q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
-            q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
-            q_state(1-g,j,k,eq_vx) = min(0.0d0, q_state(1,j,k,eq_vx))
-            q_state(nx+g,j,k,:) = dust_state
+            if (left_edge) then
+              q_state(1-g,j,k,:) = q_state(1,j,k,:)
+              q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
+              q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
+              q_state(1-g,j,k,eq_vx) = min(0.0d0, q_state(1,j,k,eq_vx))
+            end if
+            if (right_edge) then
+              q_state(nx+g,j,k,:) = dust_state
+            end if
           end do
         end do
       end do
 
       do g = 1, nghost
-        q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
-        q_state(:,ny+g,:,:) = q_state(:,g,:,:)
+        if (lower_edge) q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
+        if (upper_edge) q_state(:,ny+g,:,:) = q_state(:,g,:,:)
         q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
         q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
@@ -1072,19 +1101,23 @@ contains
       do k = 1, nz
         do j = 1, ny
           do g = 1, nghost
-            q_state(1-g,j,k,:) = q_state(1,j,k,:)
-            q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
-            q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
-            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
-                                                     q_state(1,j,k,eq_vx))
-            if (q_state(1,j,k,eq_de) < 1.0d-6) q_state(1-g,j,k,eq_vy:eq_vz) = 0.0d0
+            if (left_edge) then
+              q_state(1-g,j,k,:) = q_state(1,j,k,:)
+              q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
+              q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
+              q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
+                                                       q_state(1,j,k,eq_vx))
+              if (q_state(1,j,k,eq_de) < 1.0d-6) q_state(1-g,j,k,eq_vy:eq_vz) = 0.0d0
+            end if
 
-            q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
-            q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
-            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
-                                                      q_state(nx,j,k,eq_vx))
-            q_state(nx+g,j,k,eq_vy) = q_state(nx,j,k,eq_vy)
-            q_state(nx+g,j,k,eq_vz) = q_state(nx,j,k,eq_vz)
+            if (right_edge) then
+              q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
+              q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
+              q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
+                                                        q_state(nx,j,k,eq_vx))
+              q_state(nx+g,j,k,eq_vy) = q_state(nx,j,k,eq_vy)
+              q_state(nx+g,j,k,eq_vz) = q_state(nx,j,k,eq_vz)
+            end if
           end do
         end do
       end do
@@ -1092,10 +1125,10 @@ contains
 
       ! 2. Transversales
       do g = 1, nghost
-        q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
-        q_state(:,ny+g,:,:) = q_state(:,g,:,:)
-        q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
-        q_state(:,:,nz+g,:) = q_state(:,:,g,:)
+        if (lower_edge) q_state(:,1-g,:,:) = q_state(:,ny + 1 - g,:,:)
+        if (upper_edge) q_state(:,ny+g,:,:) = q_state(:,g,:,:)
+        if (at_z_min) q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
+        if (at_z_max) q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
 
     case('FontDaigneSag', '11', 'FishMoncSag', '14')
@@ -1106,20 +1139,28 @@ contains
         do j = 1, ny
           do g = 1, nghost
             ! --- FRONTERA INTERNA (Agujero Negro) ---
-            q_state(1-g,j,k,:) = q_state(1,j,k,:)
-            q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
-            q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
+            if (left_edge) then
+              q_state(1-g,j,k,:) = q_state(1,j,k,:)
+              q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
+              q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
+            end if
             ! No entra fluido desde la excisión: alpha*v^r-beta^r <= 0.
-            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
-                                                     q_state(1,j,k,eq_vx))
+            if (left_edge) then
+              q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
+                                                       q_state(1,j,k,eq_vx))
+            end if
 
             ! --- FRONTERA EXTERNA ---
-            q_state(nx+g,j,k,:) = q_state(nx,j,k,:)
-            q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
-            q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
+            if (right_edge) then
+              q_state(nx+g,j,k,:) = q_state(nx,j,k,:)
+              q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
+              q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
+            end if
             ! No entra fluido desde el exterior: alpha*v^r-beta^r >= 0.
-            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
-                                                      q_state(nx,j,k,eq_vx))
+            if (right_edge) then
+              q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
+                                                        q_state(nx,j,k,eq_vx))
+            end if
           end do
         end do
       end do
@@ -1130,10 +1171,14 @@ contains
       do k = 1, nz
         do i = -nghost, nx+nghost
           do g = 1, nghost
-            q_state(i,1-g,k,:) = q_state(i,g,k,:)
-            q_state(i,1-g,k,eq_vy) = -q_state(i,g,k,eq_vy)
-            q_state(i,ny+g,k,:) = q_state(i,ny+1-g,k,:)
-            q_state(i,ny+g,k,eq_vy) = -q_state(i,ny+1-g,k,eq_vy)
+            if (lower_edge) then
+              q_state(i,1-g,k,:) = q_state(i,g,k,:)
+              q_state(i,1-g,k,eq_vy) = -q_state(i,g,k,eq_vy)
+            end if
+            if (upper_edge) then
+              q_state(i,ny+g,k,:) = q_state(i,ny+1-g,k,:)
+              q_state(i,ny+g,k,eq_vy) = -q_state(i,ny+1-g,k,eq_vy)
+            end if
           end do
         end do
       end do
@@ -1147,8 +1192,8 @@ contains
 
     case('FontDaigne3D', '12', 'FishMonc3D', '15')
 
-      ! Escudo de Paridad
-      if (mod(nz, 2) /= 0) then
+      ! La media vuelta local se usa cuando el bloque contiene todo phi.
+      if ((lower_edge .or. upper_edge) .and. mod(nz, 2) /= 0) then
          print *, "CRITICAL ERROR: nz must be even for 3D Trans-Polar boundary conditions."
          stop
       end if
@@ -1161,18 +1206,22 @@ contains
         do j = 1, ny
           do g = 1, nghost
             ! Interna (Horizonte de EF)
-            q_state(1-g,j,k,:) = q_state(1,j,k,:)
-            q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
-            q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
-            q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
-                                                     q_state(1,j,k,eq_vx))
+            if (left_edge) then
+              q_state(1-g,j,k,:) = q_state(1,j,k,:)
+              q_state(1-g,j,k,eq_de) = max(q_state(1,j,k,eq_de), rho_floor)
+              q_state(1-g,j,k,eq_pr) = max(q_state(1,j,k,eq_pr), p_floor)
+              q_state(1-g,j,k,eq_vx) = min(beta_c(1,1,j)/alpha_c(1,j), &
+                                                       q_state(1,j,k,eq_vx))
+            end if
 
             ! Externa (Outflow)
-            q_state(nx+g,j,k,:) = q_state(nx,j,k,:)
-            q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
-            q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
-            q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
-                                                      q_state(nx,j,k,eq_vx))
+            if (right_edge) then
+              q_state(nx+g,j,k,:) = q_state(nx,j,k,:)
+              q_state(nx+g,j,k,eq_de) = max(q_state(nx,j,k,eq_de), rho_floor)
+              q_state(nx+g,j,k,eq_pr) = max(q_state(nx,j,k,eq_pr), p_floor)
+              q_state(nx+g,j,k,eq_vx) = max(beta_c(1,nx,j)/alpha_c(nx,j), &
+                                                        q_state(nx,j,k,eq_vx))
+            end if
           end do
         end do
       end do
@@ -1189,14 +1238,18 @@ contains
         do i = -nghost, nx+nghost
           do g = 1, nghost
             ! Polo Norte
-            q_state(i,1-g,k,:) = q_state(i,g,k_shift,:)
-            q_state(i,1-g,k,eq_vy) = -q_state(i,g,k_shift,eq_vy)
-            q_state(i,1-g,k,eq_vz) =  q_state(i,g,k_shift,eq_vz)
+            if (lower_edge) then
+              q_state(i,1-g,k,:) = q_state(i,g,k_shift,:)
+              q_state(i,1-g,k,eq_vy) = -q_state(i,g,k_shift,eq_vy)
+              q_state(i,1-g,k,eq_vz) =  q_state(i,g,k_shift,eq_vz)
+            end if
 
             ! Polo Sur
-            q_state(i,ny+g,k,:) = q_state(i,ny+1-g,k_shift,:)
-            q_state(i,ny+g,k,eq_vy) = -q_state(i,ny+1-g,k_shift,eq_vy)
-            q_state(i,ny+g,k,eq_vz) =  q_state(i,ny+1-g,k_shift,eq_vz)
+            if (upper_edge) then
+              q_state(i,ny+g,k,:) = q_state(i,ny+1-g,k_shift,:)
+              q_state(i,ny+g,k,eq_vy) = -q_state(i,ny+1-g,k_shift,eq_vy)
+              q_state(i,ny+g,k,eq_vz) =  q_state(i,ny+1-g,k_shift,eq_vz)
+            end if
           end do
         end do
       end do
@@ -1206,8 +1259,8 @@ contains
       ! 3. Llenado Azimutal (Z): Periódico - Sobre matriz completa
       ! ========================================================================
       do g = 1, nghost
-        q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
-        q_state(:,:,nz+g,:)  = q_state(:,:,g,:)
+        if (at_z_min) q_state(:,:,1-g,:) = q_state(:,:,nz + 1 - g,:)
+        if (at_z_max) q_state(:,:,nz+g,:) = q_state(:,:,g,:)
       end do
 
     case default

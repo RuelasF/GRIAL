@@ -151,6 +151,17 @@ program test_checkpoint_v5
   call assert_close('V7 FM parameter',fm_polytropic_constant,0.00321d0,failures)
   if(trim(case_name)/='FishMoncEqu'.or.any(up/=expected_state)) error stop 'V7 FM restart changed identity/state'
 
+  r_shift=5.0d0
+  call save_checkpoint(73,12.5d0)
+  r_shift=0.0d0
+  open(newunit=unit_file,file=checkpoint_file,status='old',form='unformatted')
+  call read_checkpoint_metadata(unit_file)
+  call read_checkpoint_state(unit_file,step_read,time_read)
+  close(unit_file)
+  call assert_close('V10 radial shift',r_shift,5.0d0,failures)
+  call assert_integer('V10 FM problem id',case_id,13,failures)
+  if(any(up/=expected_state)) error stop 'V10 checkpoint changed the state'
+
   ! Sintetizar V5/V6 con su secuencia original de registros: compatible con
   ! estados SoA antiguos y umbrales A implícitos, sin leer un registro de más.
   do version=5,6
@@ -185,6 +196,7 @@ program test_checkpoint_v5
   call read_checkpoint_metadata(unit_file)
   call read_checkpoint_state(unit_file,step_read,time_read)
   close(unit_file)
+  call assert_close('legacy radial shift defaults to zero',r_shift,0.0d0,failures)
   if (any(up /= expected_state)) error stop 'legacy FD state mismatch'
   if(version==5.and.any(shock_sensor_thresholds/=SENSOR_DEFAULTS)) error stop 'V5 sensor defaults mismatch'
   if(version==6.and.shock_sensor_thresholds(1)/=0.80d0) error stop 'V6 sensor metadata mismatch'
@@ -202,7 +214,7 @@ program test_checkpoint_v5
     write(*,'(A,I0)') 'CHECKPOINT V5 TESTS FAILED: ', failures
     error stop 1
   end if
-  write(*,'(A)') 'CHECKPOINT V5/V6/V7 FD/FM TESTS PASSED'
+  write(*,'(A)') 'CHECKPOINT V5/V6/V7/V10 FD/FM TESTS PASSED'
 
 contains
 

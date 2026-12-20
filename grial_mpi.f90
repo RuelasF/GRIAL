@@ -2,6 +2,8 @@ program grial_mpi
   use mpi_f08, only: MPI_Init_thread, MPI_Comm_rank, MPI_Comm_size, MPI_Allreduce, &
                      MPI_Sendrecv, MPI_Finalize, MPI_Wtime, MPI_COMM_WORLD, &
                      MPI_THREAD_FUNNELED, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_STATUS_IGNORE, MPI_PROC_NULL
+  use mpi_f08, only: MPI_Irecv, MPI_Isend, MPI_Waitall, MPI_Request, MPI_STATUSES_IGNORE, &
+                     MPI_Bcast, MPI_INTEGER, MPI_ASYNC_PROTECTS_NONBLOCKING, MPI_F_sync_reg
   use variables, only: nx, ny, nz, x_cell_offset, y_cell_offset, z_cell_offset, nghost, neq, eq_vx, eq_vy, p, u, up, rhs, &
                        n_steps, integration_time, dt, final_time, case_id, do_restart, geom_type, r_min
   use parameters, only: read_parameter_header
@@ -15,19 +17,40 @@ program grial_mpi
   character(len=1024) :: parameter_file
   integer :: blocks(3), ix, iy, iz, row, axial_stride, lower_rank, upper_rank, back_rank, front_rank
   integer :: opposite_pole_rank, opposite_axis_rank, polar_base
-  integer :: axis, arg_status, read_status
+  integer :: axis, arg_status, read_status, halo_mode
   logical :: split_torus_phi, cylindrical_jet, split_jet_axis
   character(len=48) :: state_file
-  character(len=32) :: block_arg
+  character(len=32) :: block_arg, halo_arg
   real*8 :: dt_cfl, loop_start
-  real*8, allocatable :: send_halo(:,:,:,:), recv_halo(:,:,:,:)
-  real*8, allocatable :: send_polar(:,:,:,:), recv_polar(:,:,:,:)
-  real*8, allocatable :: send_axial(:,:,:,:), recv_axial(:,:,:,:)
+  real*8, allocatable, asynchronous :: send_halo(:,:,:,:), recv_halo(:,:,:,:)
+  real*8, allocatable, asynchronous :: send_polar(:,:,:,:), recv_polar(:,:,:,:)
+  real*8, allocatable, asynchronous :: send_left(:,:,:,:), recv_right(:,:,:,:)
+  real*8, allocatable, asynchronous :: send_lower(:,:,:,:), recv_upper(:,:,:,:)
+  real*8, allocatable, asynchronous :: send_axial(:,:,:,:), recv_axial(:,:,:,:)
+  real*8, allocatable, asynchronous :: send_back(:,:,:,:), recv_front(:,:,:,:)
 
   call MPI_Init_thread(MPI_THREAD_FUNNELED, provided)
   call MPI_Comm_rank(MPI_COMM_WORLD, rank)
   call MPI_Comm_size(MPI_COMM_WORLD, ranks)
   if (provided < MPI_THREAD_FUNNELED) call invalid_layout('Se requiere MPI_THREAD_FUNNELED.')
+  halo_mode = 1
+  if (rank == 0) then
+    call get_environment_variable('GRIAL_HALO_MODE', halo_arg, status=arg_status)
+    if (arg_status /= 1) then
+      halo_mode = -1
+      if (arg_status == 0) then
+        select case(trim(halo_arg))
+        case('blocking')
+          halo_mode = 0
+        case('', 'nonblocking')
+          halo_mode = 1
+        end select
+      end if
+    end if
+  end if
+  call MPI_Bcast(halo_mode, 1, MPI_INTEGER, 0, MPI_COMM_WORLD)
+  if (halo_mode < 0) call invalid_layout('GRIAL_HALO_MODE debe ser blocking o nonblocking.')
+  if (rank == 0) print '(A)', 'MPI halo mode '//trim(merge('nonblocking', 'blocking   ', halo_mode == 1))
   blocks = [ranks, 1, 1]
   select case(command_argument_count())
   case(1)
@@ -89,6 +112,10 @@ program grial_mpi
   end if
   if (blocks(2) > 1 .or. split_torus_phi) &
     allocate(send_polar(nx,nghost,nz,neq), recv_polar(nx,nghost,nz,neq))
+  if (halo_mode == 1) then
+    allocate(send_left(nghost,ny,nz,neq), recv_right(nghost,ny,nz,neq))
+    if (blocks(2) > 1) allocate(send_lower(nx,nghost,nz,neq), recv_upper(nx,nghost,nz,neq))
+  end if
   if (split_torus_phi) then
     ! En cada polo, la media vuelta en phi cae entera en otro bloque del mismo anillo.
     opposite_pole_rank = modulo(rank, axial_stride) + modulo(iz+blocks(3)/2, blocks(3))*axial_stride
@@ -105,6 +132,7 @@ program grial_mpi
       if (iz < blocks(3)-1) front_rank = rank + axial_stride
     end if
     allocate(send_axial(nx,ny,nghost,neq), recv_axial(nx,ny,nghost,neq))
+    if (halo_mode == 1) allocate(send_back(nx,ny,nghost,neq), recv_front(nx,ny,nghost,neq))
   end if
 
   if (rank == 0) write(*,'(A,2(1X,I0))') 'MPI blocks X Y', blocks(1:2)
@@ -144,9 +172,13 @@ program grial_mpi
     end do
     !$OMP END PARALLEL DO
     do rk = 1, 3
-      call exchange_radial_halos()
-      if (blocks(2) > 1) call exchange_polar_halos()
-      if (blocks(3) > 1) call exchange_axial_halos()
+      if (halo_mode == 1) then
+        call exchange_face_halos_nonblocking()
+      else
+        call exchange_radial_halos()
+        if (blocks(2) > 1) call exchange_polar_halos()
+        if (blocks(3) > 1) call exchange_axial_halos()
+      end if
       if (split_torus_phi) call exchange_pole_halos()
       if (split_jet_axis) call exchange_jet_axis_halos()
       call set_boundary_conditions(p, left_rank == MPI_PROC_NULL .and. .not. split_jet_axis, right_rank == MPI_PROC_NULL, &
@@ -178,6 +210,82 @@ contains
     call MPI_Finalize()
     stop 1
   end subroutine invalid_layout
+
+  subroutine exchange_face_halos_nonblocking()
+    type(MPI_Request) :: requests(12)
+    integer :: count
+    logical :: include_z
+
+    include_z = blocks(3) > 1
+
+    call MPI_Irecv(recv_halo, size(recv_halo), MPI_DOUBLE_PRECISION, left_rank, 0, MPI_COMM_WORLD, requests(1))
+    call MPI_Irecv(recv_right, size(recv_right), MPI_DOUBLE_PRECISION, right_rank, 1, MPI_COMM_WORLD, requests(2))
+    count = 4
+    if (blocks(2) > 1) then
+      call MPI_Irecv(recv_polar, size(recv_polar), MPI_DOUBLE_PRECISION, lower_rank, 2, MPI_COMM_WORLD, requests(5))
+      call MPI_Irecv(recv_upper, size(recv_upper), MPI_DOUBLE_PRECISION, upper_rank, 3, MPI_COMM_WORLD, requests(6))
+      count = 8
+    end if
+
+    if (include_z) then
+      call MPI_Irecv(recv_axial, size(recv_axial), MPI_DOUBLE_PRECISION, back_rank, 4, &
+                     MPI_COMM_WORLD, requests(count+1))
+      call MPI_Irecv(recv_front, size(recv_front), MPI_DOUBLE_PRECISION, front_rank, 5, &
+                     MPI_COMM_WORLD, requests(count+2))
+    end if
+
+    ! Las caras se empaquetan desde el interior, sin depender de otros halos.
+    send_halo = p(nx-nghost+1:nx,1:ny,1:nz,:)
+    send_left = p(1:nghost,1:ny,1:nz,:)
+    call MPI_Isend(send_halo, size(send_halo), MPI_DOUBLE_PRECISION, right_rank, 0, MPI_COMM_WORLD, requests(3))
+    call MPI_Isend(send_left, size(send_left), MPI_DOUBLE_PRECISION, left_rank, 1, MPI_COMM_WORLD, requests(4))
+    if (blocks(2) > 1) then
+      send_polar = p(1:nx,ny-nghost+1:ny,1:nz,:)
+      send_lower = p(1:nx,1:nghost,1:nz,:)
+      call MPI_Isend(send_polar, size(send_polar), MPI_DOUBLE_PRECISION, upper_rank, 2, MPI_COMM_WORLD, requests(7))
+      call MPI_Isend(send_lower, size(send_lower), MPI_DOUBLE_PRECISION, lower_rank, 3, MPI_COMM_WORLD, requests(8))
+    end if
+
+    if (include_z) then
+      send_axial = p(1:nx,1:ny,nz-nghost+1:nz,:)
+      send_back = p(1:nx,1:ny,1:nghost,:)
+      call MPI_Isend(send_axial, size(send_axial), MPI_DOUBLE_PRECISION, front_rank, 4, &
+                     MPI_COMM_WORLD, requests(count+3))
+      call MPI_Isend(send_back, size(send_back), MPI_DOUBLE_PRECISION, back_rank, 5, &
+                     MPI_COMM_WORLD, requests(count+4))
+      count = count + 4
+    end if
+
+    call MPI_Waitall(count, requests(1:count), MPI_STATUSES_IGNORE)
+    if (.not. MPI_ASYNC_PROTECTS_NONBLOCKING) then
+      call MPI_F_sync_reg(send_halo)
+      call MPI_F_sync_reg(send_left)
+      call MPI_F_sync_reg(recv_halo)
+      call MPI_F_sync_reg(recv_right)
+      if (blocks(2) > 1) then
+        call MPI_F_sync_reg(send_polar)
+        call MPI_F_sync_reg(send_lower)
+        call MPI_F_sync_reg(recv_polar)
+        call MPI_F_sync_reg(recv_upper)
+      end if
+      if (include_z) then
+        call MPI_F_sync_reg(send_axial)
+        call MPI_F_sync_reg(send_back)
+        call MPI_F_sync_reg(recv_axial)
+        call MPI_F_sync_reg(recv_front)
+      end if
+    end if
+    if (left_rank /= MPI_PROC_NULL) p(1-nghost:0,1:ny,1:nz,:) = recv_halo
+    if (right_rank /= MPI_PROC_NULL) p(nx+1:nx+nghost,1:ny,1:nz,:) = recv_right
+    if (blocks(2) > 1) then
+      if (lower_rank /= MPI_PROC_NULL) p(1:nx,1-nghost:0,1:nz,:) = recv_polar
+      if (upper_rank /= MPI_PROC_NULL) p(1:nx,ny+1:ny+nghost,1:nz,:) = recv_upper
+    end if
+    if (include_z) then
+      if (back_rank /= MPI_PROC_NULL) p(1:nx,1:ny,1-nghost:0,:) = recv_axial
+      if (front_rank /= MPI_PROC_NULL) p(1:nx,1:ny,nz+1:nz+nghost,:) = recv_front
+    end if
+  end subroutine exchange_face_halos_nonblocking
 
   subroutine exchange_radial_halos()
     send_halo = p(nx-nghost+1:nx,1:ny,1:nz,:)

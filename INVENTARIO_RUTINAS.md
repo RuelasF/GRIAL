@@ -274,7 +274,14 @@ rangos dividen una malla 64³ en bloques 32³. Si se divide `phi`,
 el número de bloques azimutales debe ser par.
 
 Cada etapa de SSP-RK3 intercambia las capas de primitivas de las caras
-que tienen vecino MPI. Los polos físicos de los toros 3D conservan
+que tienen vecino MPI. Por defecto, las caras de los ejes repartidos
+se intercambian con `MPI_Irecv` y `MPI_Isend` y una sola espera
+con `MPI_Waitall` por etapa, antes de las fronteras y del RHS.
+`GRIAL_HALO_MODE=blocking` usa `MPI_Sendrecv` para las caras.
+Los cruces de eje y polo usan `MPI_Sendrecv` en ambos modos.
+El rango 0 lee la variable,
+comunica la elección al resto y la registra al arrancar.
+Los polos físicos de los toros 3D conservan
 el desplazamiento azimutal de media vuelta y la inversión de
 `v^theta`. Con `phi` repartido, el rango opuesto aporta las celdas
 fantasma del polo. El sensor MP5 reconoce los bordes del dominio por el
@@ -294,12 +301,13 @@ corresponden a etapas posteriores.
 | Procedimiento | Tipo | Responsabilidad | Fuente |
 |---|---|---|---|
 | `grial_mpi` | Programa | Arranque, vecinos, CFL, SSP-RK3 y archivo por rango | [grial_mpi.f90, L1](grial_mpi.f90#L1) |
-| `invalid_layout` | Subrutina | Rechazo del reparto solicitado | [grial_mpi.f90, L172](grial_mpi.f90#L172) |
-| `exchange_radial_halos` | Subrutina | Intercambio de primitivas con vecinos radiales | [grial_mpi.f90, L182](grial_mpi.f90#L182) |
-| `exchange_jet_axis_halos` | Subrutina | Cruce del eje del jet cilíndrico con el rango a media vuelta en phi | [grial_mpi.f90, L194](grial_mpi.f90#L194) |
-| `exchange_polar_halos` | Subrutina | Intercambio de primitivas con vecinos en Y | [grial_mpi.f90, L203](grial_mpi.f90#L203) |
-| `exchange_pole_halos` | Subrutina | Cruce de ambos polos con el rango a media vuelta en phi | [grial_mpi.f90, L216](grial_mpi.f90#L216) |
-| `exchange_axial_halos` | Subrutina | Intercambio de primitivas con vecinos en Z | [grial_mpi.f90, L235](grial_mpi.f90#L235) |
+| `invalid_layout` | Subrutina | Rechazo del reparto o modo de halos solicitado | [grial_mpi.f90, L204](grial_mpi.f90#L204) |
+| `exchange_face_halos_nonblocking` | Subrutina | Intercambio de caras X, Y y Z con espera común | [grial_mpi.f90, L214](grial_mpi.f90#L214) |
+| `exchange_radial_halos` | Subrutina | Intercambio de primitivas con vecinos radiales | [grial_mpi.f90, L290](grial_mpi.f90#L290) |
+| `exchange_jet_axis_halos` | Subrutina | Cruce del eje del jet cilíndrico con el rango a media vuelta en phi | [grial_mpi.f90, L302](grial_mpi.f90#L302) |
+| `exchange_polar_halos` | Subrutina | Intercambio de primitivas con vecinos en Y | [grial_mpi.f90, L311](grial_mpi.f90#L311) |
+| `exchange_pole_halos` | Subrutina | Cruce de ambos polos con el rango a media vuelta en phi | [grial_mpi.f90, L324](grial_mpi.f90#L324) |
+| `exchange_axial_halos` | Subrutina | Intercambio de primitivas con vecinos en Z | [grial_mpi.f90, L343](grial_mpi.f90#L343) |
 
 ## analysis/torus_initial_profiles — Programa auxiliar de perfiles del toro
 

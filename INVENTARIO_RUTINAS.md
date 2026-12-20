@@ -289,25 +289,56 @@ fantasma del polo. El sensor MP5 reconoce los bordes del dominio por el
 reducción inicial toma el menor. Si los máximos direccionales
 caen en bloques distintos, ese paso puede diferir del de un proceso.
 
-Esta etapa acepta arranque en frío con `perturbation = none`. El
+Esta etapa acepta arranque en frío y reinicio con `perturbation = none`. El
 archivo `grial_rank<N>.bin` comienza con cuatro enteros nativos
 `x_offset, nx, ny, nz`. Si se reparte Y o Z, se agrega el desplazamiento
 correspondiente `y_offset` o `z_offset` antes de los datos. Los desplazamientos cuentan
 celdas desde cero y las dimensiones son locales. Siguen las
 conservadas y las primitivas FP64 de las celdas físicas en orden
-Fortran. VTK, reinicio y los observables globales de la ruta MPI
-corresponden a etapas posteriores.
+Fortran. VTK y observables globales de la ruta MPI corresponden a etapas posteriores.
 
 | Procedimiento | Tipo | Responsabilidad | Fuente |
 |---|---|---|---|
 | `grial_mpi` | Programa | Arranque, vecinos, CFL, SSP-RK3 y archivo por rango | [grial_mpi.f90, L1](grial_mpi.f90#L1) |
-| `invalid_layout` | Subrutina | Rechazo del reparto o modo de halos solicitado | [grial_mpi.f90, L204](grial_mpi.f90#L204) |
-| `exchange_face_halos_nonblocking` | Subrutina | Intercambio de caras X, Y y Z con espera común | [grial_mpi.f90, L214](grial_mpi.f90#L214) |
-| `exchange_radial_halos` | Subrutina | Intercambio de primitivas con vecinos radiales | [grial_mpi.f90, L290](grial_mpi.f90#L290) |
-| `exchange_jet_axis_halos` | Subrutina | Cruce del eje del jet cilíndrico con el rango a media vuelta en phi | [grial_mpi.f90, L302](grial_mpi.f90#L302) |
-| `exchange_polar_halos` | Subrutina | Intercambio de primitivas con vecinos en Y | [grial_mpi.f90, L311](grial_mpi.f90#L311) |
-| `exchange_pole_halos` | Subrutina | Cruce de ambos polos con el rango a media vuelta en phi | [grial_mpi.f90, L324](grial_mpi.f90#L324) |
-| `exchange_axial_halos` | Subrutina | Intercambio de primitivas con vecinos en Z | [grial_mpi.f90, L343](grial_mpi.f90#L343) |
+| `invalid_layout` | Subrutina | Rechazo del reparto o modo de halos solicitado | [grial_mpi.f90, L281](grial_mpi.f90#L281) |
+| `exchange_face_halos_nonblocking` | Subrutina | Intercambio de caras X, Y y Z con espera común | [grial_mpi.f90, L291](grial_mpi.f90#L291) |
+| `exchange_radial_halos` | Subrutina | Intercambio de primitivas con vecinos radiales | [grial_mpi.f90, L367](grial_mpi.f90#L367) |
+| `exchange_jet_axis_halos` | Subrutina | Cruce del eje del jet cilíndrico con el rango a media vuelta en phi | [grial_mpi.f90, L379](grial_mpi.f90#L379) |
+| `exchange_polar_halos` | Subrutina | Intercambio de primitivas con vecinos en Y | [grial_mpi.f90, L388](grial_mpi.f90#L388) |
+| `exchange_pole_halos` | Subrutina | Cruce de ambos polos con el rango a media vuelta en phi | [grial_mpi.f90, L401](grial_mpi.f90#L401) |
+| `exchange_axial_halos` | Subrutina | Intercambio de primitivas con vecinos en Z | [grial_mpi.f90, L420](grial_mpi.f90#L420) |
+
+## checkpoint_mpi — Guardado y reinicio por rango
+
+`GRIAL_CHECKPOINT_PERIODIC=1` activa el guardado según el
+`checkpoint_interval` del archivo de parámetros. `GRIAL_STOP_FILE`
+indica la ruta al aviso de walltime que crea el lanzador.
+El rango 0 consulta esa ruta al terminar el primer paso, cada
+32 pasos y al alcanzar el tiempo final. Ambos disparadores
+guardan tras las tres etapas SSP-RK3. Si coinciden, se escribe
+una sola generación. El checkpoint contiene los campos del
+cierre por walltime.
+
+En `output_folder/checkpoint_step_<paso>/` se guarda un
+`rank_<rango>.bin` de formato binario nativo por rango. La
+cabecera contiene la versión, rango, paso, desplazamientos,
+tamaños locales, número de componentes y bytes por real.
+Le siguen las conservadas y primitivas interiores en orden
+Fortran. El rango 0 publica `manifest` después de confirmar
+tamaño y CRC-64 de todos los bloques.
+
+Para reanudar, se pasa el mismo archivo de parámetros y el mismo
+reparto a `grial_mpi` y se indica el directorio de la generación
+mediante `GRIAL_RESTART_DIR`. Se puede cambiar `output_folder`.
+El lector verifica el manifiesto, la configuración efectiva y
+cada bloque, restaura los campos interiores, paso, tiempo y
+`dt_cfl`. Al comenzar la siguiente etapa se regeneran los halos.
+
+| Procedimiento | Tipo | Responsabilidad | Fuente |
+|---|---|---|---|
+| `save_mpi_checkpoint` | Subrutina | Escribe y verifica los bloques por rango | [checkpoint_mpi.f90, L30](checkpoint_mpi.f90#L30) |
+| `load_mpi_checkpoint` | Subrutina | Carga y valida los bloques del mismo reparto | [checkpoint_mpi.f90, L155](checkpoint_mpi.f90#L155) |
+| `checkpoint_manifest` | Subrutina | Publica o valida el manifiesto de la generación | [checkpoint_mpi.f90, L209](checkpoint_mpi.f90#L209) |
 
 ## analysis/torus_initial_profiles — Programa auxiliar de perfiles del toro
 

@@ -3,14 +3,16 @@ program grial_mpi
                      MPI_Sendrecv, MPI_Finalize, MPI_Wtime, MPI_COMM_WORLD, &
                      MPI_THREAD_FUNNELED, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_STATUS_IGNORE, MPI_PROC_NULL
   use mpi_f08, only: MPI_Irecv, MPI_Isend, MPI_Waitall, MPI_Request, MPI_STATUSES_IGNORE, &
-                     MPI_Bcast, MPI_INTEGER, MPI_ASYNC_PROTECTS_NONBLOCKING, MPI_F_sync_reg
+                     MPI_Bcast, MPI_INTEGER, MPI_LOGICAL, MPI_CHARACTER, MPI_ASYNC_PROTECTS_NONBLOCKING, MPI_F_sync_reg
   use variables, only: nx, ny, nz, x_cell_offset, y_cell_offset, z_cell_offset, nghost, neq, eq_vx, eq_vy, p, u, up, rhs, &
-                       n_steps, integration_time, dt, final_time, case_id, do_restart, geom_type, r_min
+                       n_steps, integration_time, dt, final_time, case_id, do_restart, geom_type, r_min, &
+                       checkpoint_interval, next_checkpoint
   use parameters, only: read_parameter_header
   use initialization, only: initialize_problem
   use conditions, only: set_boundary_conditions
   use equations, only: prim_to_cons
   use evolution, only: calc_rhs, advance_rk_stage, update_adaptive_dt
+  use checkpoint_mpi, only: save_mpi_checkpoint, load_mpi_checkpoint
   implicit none
 
   integer :: provided, rank, ranks, left_rank, right_rank, i, j, k, rk, state_unit
@@ -18,10 +20,15 @@ program grial_mpi
   integer :: blocks(3), ix, iy, iz, row, axial_stride, lower_rank, upper_rank, back_rank, front_rank
   integer :: opposite_pole_rank, opposite_axis_rank, polar_base
   integer :: axis, arg_status, read_status, halo_mode
+  integer :: checkpoint_status
+  integer, parameter :: stop_poll_stride = 32
+  integer, parameter :: periodic_save = 1, wall_notice = 2, bad_checkpoint_option = 3
   logical :: split_torus_phi, cylindrical_jet, split_jet_axis
+  logical :: checkpoint_options(3), stop_requested
+  character(len=1024) :: stop_file, restart_directory
   character(len=48) :: state_file
   character(len=32) :: block_arg, halo_arg
-  real*8 :: dt_cfl, loop_start
+  real*8 :: dt_cfl, loop_start, read_start, write_start
   real*8, allocatable, asynchronous :: send_halo(:,:,:,:), recv_halo(:,:,:,:)
   real*8, allocatable, asynchronous :: send_polar(:,:,:,:), recv_polar(:,:,:,:)
   real*8, allocatable, asynchronous :: send_left(:,:,:,:), recv_right(:,:,:,:)
@@ -78,9 +85,41 @@ program grial_mpi
   axial_stride = blocks(1)*blocks(2)
   call get_command_argument(1, parameter_file)
   call read_parameter_header(trim(parameter_file))
-  if (do_restart) error stop 'grial_mpi requiere un arranque en frio.'
+  if (do_restart) call invalid_layout('En MPI use el .par original y GRIAL_RESTART_DIR para reanudar.')
   call initialize_problem(trim(parameter_file), .false., radial_rank=ix, radial_ranks=blocks(1), &
                           polar_rank=iy, polar_ranks=blocks(2), axial_rank=iz, axial_ranks=blocks(3))
+  ! Collective modes follow rank zero, even when the launch environment differs.
+  checkpoint_options = .false.
+  restart_directory = ''
+  if (rank == 0) then
+    call get_environment_variable('GRIAL_CHECKPOINT_PERIODIC', block_arg, status=arg_status)
+    if (arg_status == 0) then
+      select case(trim(block_arg))
+      case('1')
+        checkpoint_options(periodic_save) = .true.
+      case('', '0')
+      case default
+        checkpoint_options(bad_checkpoint_option) = .true.
+      end select
+    else if (arg_status /= 1) then
+      checkpoint_options(bad_checkpoint_option) = .true.
+    end if
+    call get_environment_variable('GRIAL_RESTART_DIR', restart_directory, status=arg_status)
+    if (arg_status /= 0 .and. arg_status /= 1) checkpoint_options(bad_checkpoint_option) = .true.
+    call get_environment_variable('GRIAL_STOP_FILE', stop_file, status=arg_status)
+    if (arg_status == 0) then
+      checkpoint_options(wall_notice) = len_trim(stop_file) > 0
+    else if (arg_status /= 1) then
+      checkpoint_options(bad_checkpoint_option) = .true.
+    end if
+  end if
+  call MPI_Bcast(checkpoint_options, size(checkpoint_options), MPI_LOGICAL, 0, MPI_COMM_WORLD)
+  if (checkpoint_options(bad_checkpoint_option)) &
+    call invalid_layout('Revise GRIAL_CHECKPOINT_PERIODIC (0 o 1), GRIAL_STOP_FILE y GRIAL_RESTART_DIR.')
+  call MPI_Bcast(restart_directory, len(restart_directory), MPI_CHARACTER, 0, MPI_COMM_WORLD)
+  next_checkpoint = huge(next_checkpoint)
+  if (checkpoint_options(periodic_save)) next_checkpoint = checkpoint_interval
+  stop_requested = .false.
   split_torus_phi = blocks(3) > 1 .and. (case_id == 12 .or. case_id == 15)
   cylindrical_jet = case_id == 5 .and. trim(geom_type) == 'Cylindrical'
   split_jet_axis = cylindrical_jet .and. blocks(2) > 1 .and. ix == 0 .and. r_min == 0.0d0
@@ -137,24 +176,34 @@ program grial_mpi
 
   if (rank == 0) write(*,'(A,2(1X,I0))') 'MPI blocks X Y', blocks(1:2)
   if (rank == 0 .and. blocks(3) > 1) write(*,'(A,1X,I0)') 'MPI blocks Z', blocks(3)
-  call update_adaptive_dt()
-  call MPI_Allreduce(dt, dt_cfl, 1, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_COMM_WORLD)
-  if (rank == 0) write(*,'(A,1X,ES25.17E3)') 'MPI dt_cfl', dt_cfl
-
-  write(state_file, '("grial_rank",I0,".bin")') rank
-  open(newunit=state_unit, file=state_file, status='new', action='write', access='stream', form='unformatted')
-  !$OMP PARALLEL DO PRIVATE(i,j,k)
-  do k = 1, nz
-    do j = 1, ny
-      do i = 1, nx
-        call prim_to_cons(p(i,j,k,:), up(i,j,k,:), i, j, k)
+  if (len_trim(restart_directory) > 0) then
+    read_start = MPI_Wtime()
+    call load_mpi_checkpoint(trim(restart_directory), rank, ranks, blocks, dt_cfl, checkpoint_status)
+    if (checkpoint_status /= 0) call invalid_layout('MPI restart: checkpoint rechazado.')
+    if (rank == 0) write(*,'(A,1X,I0,3(1X,ES25.17E3))') &
+      'MPI restart', n_steps, integration_time, dt_cfl, MPI_Wtime()-read_start
+    if (checkpoint_options(periodic_save)) then
+      next_checkpoint = max(integration_time + (checkpoint_interval - modulo(integration_time,checkpoint_interval)), &
+                            nearest(integration_time,1.0d0))
+    end if
+  else
+    call update_adaptive_dt()
+    call MPI_Allreduce(dt, dt_cfl, 1, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_COMM_WORLD)
+    !$OMP PARALLEL DO PRIVATE(i,j,k)
+    do k = 1, nz
+      do j = 1, ny
+        do i = 1, nx
+          call prim_to_cons(p(i,j,k,:), up(i,j,k,:), i, j, k)
+        end do
       end do
     end do
-  end do
-  !$OMP END PARALLEL DO
-
-  n_steps = 0
-  integration_time = 0.0d0
+    !$OMP END PARALLEL DO
+    n_steps = 0
+    integration_time = 0.0d0
+  end if
+  if (rank == 0) write(*,'(A,1X,ES25.17E3)') 'MPI dt_cfl', dt_cfl
+  write(state_file, '("grial_rank",I0,".bin")') rank
+  open(newunit=state_unit, file=state_file, status='new', action='write', access='stream', form='unformatted')
   loop_start = MPI_Wtime()
   do while (integration_time < final_time)
     dt = dt_cfl
@@ -188,15 +237,43 @@ program grial_mpi
       call calc_rhs(p, rhs)
       call advance_rk_stage(rk)
     end do
+
+    if (checkpoint_options(wall_notice)) then
+      if (n_steps == 1 .or. mod(n_steps,stop_poll_stride) == 0 .or. integration_time >= final_time) then
+        if (rank == 0) inquire(file=trim(stop_file), exist=stop_requested)
+        call MPI_Bcast(stop_requested, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD)
+      end if
+    end if
+    if (stop_requested .or. (checkpoint_options(periodic_save) .and. integration_time >= next_checkpoint)) then
+      write_start = MPI_Wtime()
+      call save_mpi_checkpoint(rank, ranks, blocks, dt_cfl, checkpoint_status)
+      if (rank == 0 .and. checkpoint_status == 0) write(*,'(A,1X,I0,1X,ES25.17E3)') &
+        'MPI checkpoint_seconds', n_steps, MPI_Wtime()-write_start
+      if (checkpoint_status /= 0) then
+        call MPI_Finalize()
+        stop 1
+      end if
+      if (stop_requested) exit
+      ! Si dt cruza varios intervalos, publicar una sola vez el estado de este paso.
+      next_checkpoint = max(next_checkpoint + checkpoint_interval, &
+                            integration_time + (checkpoint_interval - modulo(integration_time,checkpoint_interval)), &
+                            nearest(integration_time,1.0d0))
+    end if
   end do
+  if (rank == 0 .and. stop_requested) write(*,'(A,1X,I0,1X,ES25.17E3)') 'MPI stop wall_notice', n_steps, integration_time
   write(*,'(A,I0,1X,ES25.17E3)') 'MPI loop ', rank, MPI_Wtime()-loop_start
 
-  ! Cabecera seguida de conservadas y primitivas en orden Fortran, sin fantasmas.
-  write(state_unit) x_cell_offset, nx, ny, nz
-  if (blocks(2) > 1) write(state_unit) y_cell_offset
-  if (blocks(3) > 1) write(state_unit) z_cell_offset
-  write(state_unit) up, p(1:nx,1:ny,1:nz,:)
-  close(state_unit)
+  if (stop_requested) then
+    ! El checkpoint de cierre ya contiene los campos del último paso.
+    close(state_unit, status='delete')
+  else
+    ! Cabecera seguida de conservadas y primitivas en orden Fortran, sin fantasmas.
+    write(state_unit) x_cell_offset, nx, ny, nz
+    if (blocks(2) > 1) write(state_unit) y_cell_offset
+    if (blocks(3) > 1) write(state_unit) z_cell_offset
+    write(state_unit) up, p(1:nx,1:ny,1:nz,:)
+    close(state_unit)
+  end if
   call MPI_Finalize()
 
 contains

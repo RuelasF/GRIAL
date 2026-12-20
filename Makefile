@@ -70,7 +70,10 @@ $(TARGET): $(OBJS)
 sod_mpi: tests/sod_mpi.f90 $(filter-out grial.o output.o,$(OBJS))
 	$(MPIFC) $(FFLAGS) -o $@ $^
 
-grial_mpi: grial_mpi.f90 $(filter-out grial.o output.o,$(OBJS))
+checkpoint_mpi.o: checkpoint_mpi.f90 variables.o
+	$(MPIFC) $(FFLAGS) -c -o $@ $<
+
+grial_mpi: grial_mpi.f90 checkpoint_mpi.o $(filter-out grial.o output.o,$(OBJS))
 	$(MPIFC) $(FFLAGS) -o $@ $^
 
 test: test-hllc test-gw test-fd test-fm test-torus-parameters test-polar test-cfl test-minkowski-spherical test-shifted-radial test-cases test-checkpoint test-output test-face-reconstruction test-numerical-diagnostics test-spatial-order test-sensor-boundaries test-sensor-symmetry test-khi-diagnostics test-michel-initial test-primitive-recovery test-srhd-conservation

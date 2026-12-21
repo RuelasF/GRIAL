@@ -815,12 +815,13 @@ contains
   !   end do
   ! end subroutine inject_density_mode
 
-  subroutine inject_density_mode(prim_state, mode_m, amplitude)
+  subroutine inject_density_mode(prim_state, mode_m, amplitude, rho_peak)
     implicit none
     real*8, intent(inout) :: prim_state(-nghost:nx+nghost, &
                                         -nghost:ny+nghost, -nghost:nz+nghost, neq)
     real*8, intent(in)    :: mode_m
     real*8, intent(in)    :: amplitude
+    real*8, intent(in), optional :: rho_peak
     integer :: i, j, k
     real*8  :: phi_loc, rho_max_local, envelope, factor
 
@@ -829,9 +830,12 @@ contains
       error stop 1
     end if
 
-    print *, ">>> Inyectando modo isentropico puro m =", mode_m, " A =", amplitude
-
-    rho_max_local = maxval(prim_state(1:nx,1:ny,1:nz,eq_de))
+    if (present(rho_peak)) then
+      rho_max_local = rho_peak
+    else
+      print *, ">>> Inyectando modo isentropico puro m =", mode_m, " A =", amplitude
+      rho_max_local = maxval(prim_state(1:nx,1:ny,1:nz,eq_de))
+    end if
 
     do k = 1, nz
       phi_loc = z(k)

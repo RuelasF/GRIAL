@@ -2,15 +2,16 @@ module checkpoint_mpi
   use iso_c_binding, only: c_char, c_int, c_null_char
   use iso_fortran_env, only: error_unit, int32, int64
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use mpi_f08, only: MPI_Allreduce, MPI_Bcast, MPI_Gather, MPI_INTEGER, MPI_INTEGER8, &
+  use mpi_f08, only: MPI_Allreduce, MPI_Bcast, MPI_Gather, MPI_INTEGER, MPI_INTEGER8, MPI_LOGICAL, &
                      MPI_DOUBLE_PRECISION, MPI_MAX, MPI_COMM_WORLD
   use variables, n_steps_global => n_steps, integration_time_global => integration_time
   implicit none
   private
-  public :: save_mpi_checkpoint, load_mpi_checkpoint
+  public :: save_mpi_checkpoint, load_mpi_checkpoint, ensure_output_directory
 
   character(len=*), parameter :: block_magic = 'GRIAL_MPI_BLOCK_V1'
-  character(len=*), parameter :: manifest_magic = 'GRIAL_MPI_CHECKPOINT_V1'
+  character(len=*), parameter :: legacy_manifest_magic = 'GRIAL_MPI_CHECKPOINT_V1'
+  character(len=*), parameter :: manifest_magic = 'GRIAL_MPI_CHECKPOINT_V2'
 
   interface
     integer(c_int) function posix_mkdir(path, mode) bind(C, name='mkdir')
@@ -173,6 +174,7 @@ contains
     call MPI_Bcast(n_steps_global, 1, MPI_INTEGER, 0, MPI_COMM_WORLD)
     call MPI_Bcast(integration_time_global, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD)
     call MPI_Bcast(dt_cfl, 1, MPI_DOUBLE_PRECISION, 0, MPI_COMM_WORLD)
+    call MPI_Bcast(perturbation_applied, 1, MPI_LOGICAL, 0, MPI_COMM_WORLD)
     call MPI_Bcast(rank_signatures, size(rank_signatures), MPI_INTEGER8, 0, MPI_COMM_WORLD)
 
     write(block_name, '("rank_",I0,".bin")') rank
@@ -215,6 +217,8 @@ contains
     logical, intent(in) :: reading
     integer :: unit_file, close_status, global_shape(3), process_shape(3), n_steps, compare_status
     real*8 :: saved_dt_cfl, integration_time
+    integer :: event_applied
+    logical :: restored_event
     integer(int64) :: block_bytes(size(rank_signatures,2)), block_crc64(size(rank_signatures,2))
     character(len=len(manifest_magic)) :: magic
     character(len=512), allocatable :: expected(:), parsed(:)
@@ -236,7 +240,9 @@ contains
                           offaxis_radial_center, offaxis_phi_center, offaxis_width, offaxis_background_density, &
                           offaxis_background_pressure, offaxis_density_amplitude, offaxis_pressure_amplitude, &
                           fd_inner_radius, fd_pressure_max_radius, fd_polytropic_constant, &
-                          fm_inner_radius, fm_pressure_max_radius, fm_polytropic_constant
+                          fm_inner_radius, fm_pressure_max_radius, fm_polytropic_constant, &
+                          do_ppi_diagnostics, diagnostic_stride, apply_perturbation, perturbation_type, &
+                          perturbation_time, perturbation_amplitude, perturbation_mode, perturbation_seed, event_applied
 
     global_shape = [nx,ny,nz]*blocks
     process_shape = blocks
@@ -244,6 +250,7 @@ contains
       n_steps = n_steps_global
       integration_time = integration_time_global
       saved_dt_cfl = dt_cfl
+      event_applied = merge(1,0,perturbation_applied)
       block_bytes = rank_signatures(1,:)
       block_crc64 = rank_signatures(2,:)
       open(newunit=unit_file, file=directory//'/manifest.tmp', status='new', action='write', iostat=status)
@@ -256,11 +263,12 @@ contains
       return
     end if
 
-    ! Comparemos la misma lista de configuración que escribe el manifiesto V1.
     ! Los metadatos de evolución se validan aparte y la lectura no cambia el .par efectivo.
     n_steps = -1
     integration_time = -1.0d0
     saved_dt_cfl = -1.0d0
+    event_applied = -1
+    restored_event = .false.
     global_shape = -1
     process_shape = -1
     block_bytes = -1_int64
@@ -272,11 +280,23 @@ contains
     if (status /= 0) return
     open(newunit=unit_file, file=directory//'/manifest', status='old', action='read', iostat=status)
     if (status /= 0) return
+    magic = ''
     read(unit_file,'(A)',iostat=status) magic
     if (status == 0) then
-      if (magic /= manifest_magic) status = 1
+      select case(magic)
+      case(legacy_manifest_magic)
+        ! V1 se escribió únicamente para evoluciones sin perturbación.
+        if (apply_perturbation) status = 1
+      case(manifest_magic)
+      case default
+        status = 1
+      end select
     end if
     if (status == 0) read(unit_file,nml=checkpoint,iostat=status)
+    if (status == 0 .and. magic == manifest_magic) then
+      if (event_applied /= 0 .and. event_applied /= 1) status = 1
+      restored_event = event_applied == 1
+    end if
     close(unit_file,iostat=close_status)
     if (status == 0) status = close_status
     if (status == 0) then
@@ -286,6 +306,12 @@ contains
     end if
     if (status == 0) then
       if (integration_time <= 0.0d0 .or. saved_dt_cfl <= 0.0d0) status = 1
+      if (restored_event) then
+        if (.not. apply_perturbation .or. integration_time <= perturbation_time) status = 1
+      else if (apply_perturbation) then
+        ! La inyección se atiende al iniciar el paso siguiente al cruce.
+        if (integration_time > perturbation_time + saved_dt_cfl) status = 1
+      end if
     end if
     ! Guardar primero los valores candidatos y restaurar la configuración local aun si falla.
     if (status == 0) then
@@ -297,6 +323,7 @@ contains
       n_steps = -1
       integration_time = -1.0d0
       saved_dt_cfl = -1.0d0
+      event_applied = -1
       global_shape = -1
       process_shape = -1
       block_bytes = -1_int64
@@ -310,6 +337,7 @@ contains
     if (status == 0) status = compare_status
     if (status == 0) then
       if (integration_time_global > final_time) status = 1
+      if (status == 0) perturbation_applied = restored_event
     end if
   end subroutine checkpoint_manifest
 end module checkpoint_mpi

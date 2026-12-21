@@ -542,14 +542,18 @@ contains
     end if
 
     if (present(radial_rank)) then
-      if (apply_perturbation) error stop 'grial_mpi requiere perturbation = none.'
-      ! Los diagnósticos de grial operan sobre el dominio completo.
+      if (apply_perturbation) then
+        if (perturbation_type /= PERT_DENSITY_MODE .or. perturbation_mode /= 1.0d0 .or. &
+            all(case_id /= [10,12,13,15]) .or. nz < 2 .or. abs(z_max-z_min-2.0d0*pi) > 128.0d0*epsilon(pi)) &
+          error stop 'grial_mpi admite density_mode m=1 para FD/FM con dominio azimutal completo.'
+      end if
+      ! Cada ruta escribe sólo los diagnósticos que puede calcular en todo el dominio.
       if (radial_rank == 0 .and. (do_gw_extraction .or. do_mdot_extraction .or. &
-          do_ppi_diagnostics .or. do_numerical_diagnostics .or. mass_monitor_stride > 0)) &
-        print *, 'MPI: se escriben estados finales por rango. Diagnosticos globales desactivados.'
+          do_numerical_diagnostics .or. mass_monitor_stride > 0)) &
+        print *, 'MPI: diagnósticos de reconstrucción, GW y acreción desactivados.'
       do_gw_extraction = .false.
       do_mdot_extraction = .false.
-      do_ppi_diagnostics = .false.
+      do_ppi_diagnostics = do_ppi_diagnostics .and. case_id >= 10 .and. case_id <= 15
       do_numerical_diagnostics = .false.
     else
       call system('mkdir -p ' // trim(output_folder) //  '/' // trim(scheme_name))

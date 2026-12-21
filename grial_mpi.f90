@@ -1,18 +1,22 @@
 program grial_mpi
   use mpi_f08, only: MPI_Init_thread, MPI_Comm_rank, MPI_Comm_size, MPI_Allreduce, &
                      MPI_Sendrecv, MPI_Finalize, MPI_Wtime, MPI_COMM_WORLD, &
-                     MPI_THREAD_FUNNELED, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_STATUS_IGNORE, MPI_PROC_NULL
+                     MPI_THREAD_FUNNELED, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_MAX, MPI_STATUS_IGNORE, MPI_PROC_NULL
   use mpi_f08, only: MPI_Irecv, MPI_Isend, MPI_Waitall, MPI_Request, MPI_STATUSES_IGNORE, &
                      MPI_Bcast, MPI_INTEGER, MPI_LOGICAL, MPI_CHARACTER, MPI_ASYNC_PROTECTS_NONBLOCKING, MPI_F_sync_reg
   use variables, only: nx, ny, nz, x_cell_offset, y_cell_offset, z_cell_offset, nghost, neq, eq_vx, eq_vy, p, u, up, rhs, &
                        n_steps, integration_time, dt, final_time, case_id, do_restart, geom_type, r_min, &
-                       checkpoint_interval, next_checkpoint
+                       checkpoint_interval, next_checkpoint, do_ppi_diagnostics, diagnostic_stride, &
+                       eq_de, apply_perturbation, perturbation_applied, perturbation_time, &
+                       perturbation_mode, perturbation_amplitude
   use parameters, only: read_parameter_header
   use initialization, only: initialize_problem
-  use conditions, only: set_boundary_conditions
+  use conditions, only: set_boundary_conditions, inject_density_mode
   use equations, only: prim_to_cons
   use evolution, only: calc_rhs, advance_rk_stage, update_adaptive_dt
   use checkpoint_mpi, only: save_mpi_checkpoint, load_mpi_checkpoint
+  use diagnostics_mpi, only: open_mpi_diagnostics, sample_mpi_diagnostics, &
+                             record_mpi_perturbation, close_mpi_diagnostics
   implicit none
 
   integer :: provided, rank, ranks, left_rank, right_rank, i, j, k, rk, state_unit
@@ -189,25 +193,23 @@ program grial_mpi
   else
     call update_adaptive_dt()
     call MPI_Allreduce(dt, dt_cfl, 1, MPI_DOUBLE_PRECISION, MPI_MIN, MPI_COMM_WORLD)
-    !$OMP PARALLEL DO PRIVATE(i,j,k)
-    do k = 1, nz
-      do j = 1, ny
-        do i = 1, nx
-          call prim_to_cons(p(i,j,k,:), up(i,j,k,:), i, j, k)
-        end do
-      end do
-    end do
-    !$OMP END PARALLEL DO
+    call synchronize_conservatives()
     n_steps = 0
     integration_time = 0.0d0
   end if
   if (rank == 0) write(*,'(A,1X,ES25.17E3)') 'MPI dt_cfl', dt_cfl
   write(state_file, '("grial_rank",I0,".bin")') rank
   open(newunit=state_unit, file=state_file, status='new', action='write', access='stream', form='unformatted')
+  if (do_ppi_diagnostics) then
+    call open_mpi_diagnostics(rank, nz*blocks(3) > 1)
+    if (n_steps == 0) call sample_mpi_diagnostics(rank)
+  end if
   loop_start = MPI_Wtime()
   do while (integration_time < final_time)
     dt = dt_cfl
     if (integration_time + dt > final_time) dt = final_time - integration_time
+    if (apply_perturbation .and. .not. perturbation_applied .and. integration_time >= perturbation_time) &
+      call apply_mpi_density_mode()
     n_steps = n_steps + 1
     integration_time = integration_time + dt
     if (rank == 0) write(*,'(A,I0,2(1X,ES25.17E3))') 'MPI step ', n_steps, dt, integration_time
@@ -238,6 +240,8 @@ program grial_mpi
       call advance_rk_stage(rk)
     end do
 
+    if (do_ppi_diagnostics .and. (mod(n_steps,diagnostic_stride) == 0 .or. integration_time >= final_time)) &
+      call sample_mpi_diagnostics(rank)
     if (checkpoint_options(wall_notice)) then
       if (n_steps == 1 .or. mod(n_steps,stop_poll_stride) == 0 .or. integration_time >= final_time) then
         if (rank == 0) inquire(file=trim(stop_file), exist=stop_requested)
@@ -274,9 +278,37 @@ program grial_mpi
     write(state_unit) up, p(1:nx,1:ny,1:nz,:)
     close(state_unit)
   end if
+  if (do_ppi_diagnostics) call close_mpi_diagnostics(rank)
   call MPI_Finalize()
 
 contains
+
+  subroutine synchronize_conservatives()
+    integer :: i, j, k
+
+    !$OMP PARALLEL DO PRIVATE(i,j,k)
+    do k = 1, nz
+      do j = 1, ny
+        do i = 1, nx
+          call prim_to_cons(p(i,j,k,:), up(i,j,k,:), i, j, k)
+        end do
+      end do
+    end do
+    !$OMP END PARALLEL DO
+  end subroutine synchronize_conservatives
+
+  subroutine apply_mpi_density_mode()
+    real*8 :: local_peak, global_peak
+
+    local_peak = maxval(p(1:nx,1:ny,1:nz,eq_de))
+    call MPI_Allreduce(local_peak, global_peak, 1, MPI_DOUBLE_PRECISION, MPI_MAX, MPI_COMM_WORLD)
+    call inject_density_mode(p, perturbation_mode, perturbation_amplitude, rho_peak=global_peak)
+    call synchronize_conservatives()
+    perturbation_applied = .true.
+    if (rank == 0) write(*,'(A,I0,2(1X,ES25.17E3))') &
+      'MPI density mode after step ', n_steps, integration_time, perturbation_amplitude
+    if (do_ppi_diagnostics) call record_mpi_perturbation(rank)
+  end subroutine apply_mpi_density_mode
 
   subroutine invalid_layout(message)
     character(len=*), intent(in) :: message

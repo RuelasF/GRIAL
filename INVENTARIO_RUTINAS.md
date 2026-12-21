@@ -53,21 +53,21 @@ Las tablas enlazan los procedimientos de cada módulo y programa con su archivo 
 | `allocate_and_grid` | Subrutina | Esquema y malla | [initialization.f90, L89](initialization.f90#L89) |
 | `precalculate_metric_cache` | Subrutina | Geometría precalculada | [initialization.f90, L308](initialization.f90#L308) |
 | `initialize_problem` | Subrutina | Selección e inicialización | [initialization.f90, L429](initialization.f90#L429) |
-| `setup_sod` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L569](initialization.f90#L569) |
-| `setup_strong_shock` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L596](initialization.f90#L596) |
-| `setup_shu_osher` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L623](initialization.f90#L623) |
-| `setup_kelvin_helmholtz` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L652](initialization.f90#L652) |
-| `setup_axisymmetric_jet` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L683](initialization.f90#L683) |
-| `setup_convergence_test` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L715](initialization.f90#L715) |
-| `setup_michel_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L742](initialization.f90#L742) |
-| `setup_dust_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L770](initialization.f90#L770) |
-| `setup_offaxis_blast` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L794](initialization.f90#L794) |
-| `setup_font_daigne_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L824](initialization.f90#L824) |
-| `setup_font_daigne_sagital` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L854](initialization.f90#L854) |
-| `setup_font_daigne` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L881](initialization.f90#L881) |
-| `setup_fishbone_moncrief_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L909](initialization.f90#L909) |
-| `setup_fishbone_moncrief_sagittal` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L916](initialization.f90#L916) |
-| `setup_fishbone_moncrief` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L923](initialization.f90#L923) |
+| `setup_sod` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L573](initialization.f90#L573) |
+| `setup_strong_shock` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L600](initialization.f90#L600) |
+| `setup_shu_osher` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L627](initialization.f90#L627) |
+| `setup_kelvin_helmholtz` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L656](initialization.f90#L656) |
+| `setup_axisymmetric_jet` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L687](initialization.f90#L687) |
+| `setup_convergence_test` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L719](initialization.f90#L719) |
+| `setup_michel_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L746](initialization.f90#L746) |
+| `setup_dust_accretion` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L774](initialization.f90#L774) |
+| `setup_offaxis_blast` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L798](initialization.f90#L798) |
+| `setup_font_daigne_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L828](initialization.f90#L828) |
+| `setup_font_daigne_sagital` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L858](initialization.f90#L858) |
+| `setup_font_daigne` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L885](initialization.f90#L885) |
+| `setup_fishbone_moncrief_equatorial` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L913](initialization.f90#L913) |
+| `setup_fishbone_moncrief_sagittal` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L920](initialization.f90#L920) |
+| `setup_fishbone_moncrief` | Subrutina | Parámetros predeterminados de cada caso | [initialization.f90, L927](initialization.f90#L927) |
 
 ## metrics — Geometría del espacio-tiempo fijo
 
@@ -126,8 +126,8 @@ Las tablas enlazan los procedimientos de cada módulo y programa con su archivo 
 | `set_reproducible_random_seed` | Subrutina | Semilla e inyección de perturbaciones | [conditions.f90, L716](conditions.f90#L716) |
 | `inject_pressure_noise` | Subrutina | Semilla e inyección de perturbaciones | [conditions.f90, L734](conditions.f90#L734) |
 | `inject_density_mode` | Subrutina | Semilla e inyección de perturbaciones | [conditions.f90, L818](conditions.f90#L818) |
-| `inject_density_noise` | Subrutina | Semilla e inyección de perturbaciones | [conditions.f90, L861](conditions.f90#L861) |
-| `set_boundary_conditions` | Subrutina | Fronteras físicas | [conditions.f90, L904](conditions.f90#L904) |
+| `inject_density_noise` | Subrutina | Semilla e inyección de perturbaciones | [conditions.f90, L865](conditions.f90#L865) |
+| `set_boundary_conditions` | Subrutina | Fronteras físicas | [conditions.f90, L908](conditions.f90#L908) |
 
 ## equations — Hidrodinámica relativista por celda
 
@@ -191,36 +191,39 @@ Las tablas enlazan los procedimientos de cada módulo y programa con su archivo 
 
 | Procedimiento | Tipo | Responsabilidad | Fuente |
 |---|---|---|---|
-| `initialize_radial_mass_output` | Subrutina | Balance radial y contadores numéricos | [output.f90, L37](output.f90#L37) |
-| `accumulate_radial_mass_budget` | Subrutina | Balance radial y contadores numéricos | [output.f90, L54](output.f90#L54) |
-| `write_radial_mass_budget` | Subrutina | Balance radial y contadores numéricos | [output.f90, L60](output.f90#L60) |
-| `initialize_numerical_output` | Subrutina | Balance radial y contadores numéricos | [output.f90, L73](output.f90#L73) |
-| `write_numerical_diagnostics` | Subrutina | Balance radial y contadores numéricos | [output.f90, L90](output.f90#L90) |
-| `initialize_text_file` | Subrutina | Archivos de texto y manifiesto | [output.f90, L102](output.f90#L102) |
-| `write_run_manifest` | Subrutina | Archivos de texto y manifiesto | [output.f90, L117](output.f90#L117) |
-| `initialize_auxiliary_output` | Subrutina | Archivos de texto y manifiesto | [output.f90, L183](output.f90#L183) |
-| `save_vtk_data` | Subrutina | Escritura VTK | [output.f90, L233](output.f90#L233) |
-| `save_vtk_polar_unstructured` | Subrutina | Escritura VTK | [output.f90, L348](output.f90#L348) |
-| `write_vtk_cell_data` | Subrutina | Escritura VTK | [output.f90, L471](output.f90#L471) |
-| `save_vtk_at_time` | Subrutina | Escritura VTK | [output.f90, L529](output.f90#L529) |
-| `save_checkpoint` | Subrutina | Checkpoint y reinicio | [output.f90, L548](output.f90#L548) |
-| `read_checkpoint_metadata` | Subrutina | Checkpoint y reinicio | [output.f90, L614](output.f90#L614) |
-| `read_checkpoint_state` | Subrutina | Checkpoint y reinicio | [output.f90, L698](output.f90#L698) |
-| `write_checkpoint_initial_parameters` | Subrutina | Checkpoint y reinicio | [output.f90, L728](output.f90#L728) |
-| `read_checkpoint_initial_parameters` | Subrutina | Checkpoint y reinicio | [output.f90, L762](output.f90#L762) |
-| `write_initial_parameters_manifest` | Subrutina | Manifiesto de condiciones iniciales | [output.f90, L797](output.f90#L797) |
-| `manifest_real` | Subrutina | Manifiesto de condiciones iniciales | [output.f90, L875](output.f90#L875) |
-| `kerr_schild_spheroidal_position` | Subrutina | Coordenadas para visualización y extracción | [output.f90, L887](output.f90#L887) |
-| `vtk_polar_position` | Subrutina | Coordenadas para visualización y extracción | [output.f90, L915](output.f90#L915) |
-| `gw_cartesian_kinematics` | Subrutina | Diagnóstico cuadrupolar de la materia | [output.f90, L941](output.f90#L941) |
-| `finn_evans_cell_stress` | Subrutina | Diagnóstico cuadrupolar de la materia | [output.f90, L988](output.f90#L988) |
-| `calc_gw_strain` | Subrutina | Diagnóstico cuadrupolar de la materia | [output.f90, L1003](output.f90#L1003) |
-| `calc_m_dot` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1097](output.f90#L1097) |
-| `calc_ppi_modes` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1141](output.f90#L1141) |
-| `calc_global_diagnostics` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1198](output.f90#L1198) |
-| `calc_khi_diagnostics` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1277](output.f90#L1277) |
-| `write_perturbation_event` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1316](output.f90#L1316) |
-| `calc_convergence_norms` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1332](output.f90#L1332) |
+| `initialize_radial_mass_output` | Subrutina | Balance radial y contadores numéricos | [output.f90, L46](output.f90#L46) |
+| `accumulate_radial_mass_budget` | Subrutina | Balance radial y contadores numéricos | [output.f90, L63](output.f90#L63) |
+| `write_radial_mass_budget` | Subrutina | Balance radial y contadores numéricos | [output.f90, L69](output.f90#L69) |
+| `initialize_numerical_output` | Subrutina | Balance radial y contadores numéricos | [output.f90, L82](output.f90#L82) |
+| `write_numerical_diagnostics` | Subrutina | Balance radial y contadores numéricos | [output.f90, L99](output.f90#L99) |
+| `initialize_text_file` | Subrutina | Archivos de texto y manifiesto | [output.f90, L111](output.f90#L111) |
+| `write_run_manifest` | Subrutina | Archivos de texto y manifiesto | [output.f90, L126](output.f90#L126) |
+| `initialize_auxiliary_output` | Subrutina | Archivos de texto y manifiesto | [output.f90, L192](output.f90#L192) |
+| `save_vtk_data` | Subrutina | Escritura VTK | [output.f90, L237](output.f90#L237) |
+| `save_vtk_polar_unstructured` | Subrutina | Escritura VTK | [output.f90, L352](output.f90#L352) |
+| `write_vtk_cell_data` | Subrutina | Escritura VTK | [output.f90, L475](output.f90#L475) |
+| `save_vtk_at_time` | Subrutina | Escritura VTK | [output.f90, L533](output.f90#L533) |
+| `save_checkpoint` | Subrutina | Checkpoint y reinicio | [output.f90, L552](output.f90#L552) |
+| `read_checkpoint_metadata` | Subrutina | Checkpoint y reinicio | [output.f90, L618](output.f90#L618) |
+| `read_checkpoint_state` | Subrutina | Checkpoint y reinicio | [output.f90, L702](output.f90#L702) |
+| `write_checkpoint_initial_parameters` | Subrutina | Checkpoint y reinicio | [output.f90, L732](output.f90#L732) |
+| `read_checkpoint_initial_parameters` | Subrutina | Checkpoint y reinicio | [output.f90, L766](output.f90#L766) |
+| `write_initial_parameters_manifest` | Subrutina | Manifiesto de condiciones iniciales | [output.f90, L801](output.f90#L801) |
+| `manifest_real` | Subrutina | Manifiesto de condiciones iniciales | [output.f90, L879](output.f90#L879) |
+| `kerr_schild_spheroidal_position` | Subrutina | Coordenadas para visualización y extracción | [output.f90, L891](output.f90#L891) |
+| `vtk_polar_position` | Subrutina | Coordenadas para visualización y extracción | [output.f90, L919](output.f90#L919) |
+| `gw_cartesian_kinematics` | Subrutina | Diagnóstico cuadrupolar de la materia | [output.f90, L945](output.f90#L945) |
+| `finn_evans_cell_stress` | Subrutina | Diagnóstico cuadrupolar de la materia | [output.f90, L992](output.f90#L992) |
+| `calc_gw_strain` | Subrutina | Diagnóstico cuadrupolar de la materia | [output.f90, L1007](output.f90#L1007) |
+| `calc_m_dot` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1101](output.f90#L1101) |
+| `calc_ppi_modes` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1145](output.f90#L1145) |
+| `accumulate_ppi_modes` | Subrutina | Masa y coeficientes de Fourier de las celdas interiores | [output.f90, L1164](output.f90#L1164) |
+| `ppi_mode_values` | Subrutina | Amplitudes normalizadas y fases a partir de coeficientes globales | [output.f90, L1196](output.f90#L1196) |
+| `calc_global_diagnostics` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1219](output.f90#L1219) |
+| `accumulate_global_diagnostics` | Subrutina | Sumas, extremos y conteos de las celdas interiores | [output.f90, L1238](output.f90#L1238) |
+| `calc_khi_diagnostics` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1310](output.f90#L1310) |
+| `write_perturbation_event` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1349](output.f90#L1349) |
+| `calc_convergence_norms` | Subrutina | Acreción, modos, diagnósticos globales y normas | [output.f90, L1365](output.f90#L1365) |
 
 ## grial — Programa principal e integración SSP-RK3
 
@@ -289,24 +292,32 @@ fantasma del polo. El sensor MP5 reconoce los bordes del dominio por el
 reducción inicial toma el menor. Si los máximos direccionales
 caen en bloques distintos, ese paso puede diferir del de un proceso.
 
-Esta etapa acepta arranque en frío y reinicio con `perturbation = none`. El
-archivo `grial_rank<N>.bin` comienza con cuatro enteros nativos
+Se acepta arranque en frío y reinicio. Para toros FD/FM de azimut
+completo, `perturbation = density_mode` y `perturbation_mode = 1`
+activan la perturbación coherente de densidad y presión isentrópica.
+La inyección se aplica una vez al iniciar el primer paso cuyo tiempo
+alcanza `perturbation_time`. Se usa `perturbation_amplitude` y el
+corte de densidad del 5 % del máximo global.
+
+El archivo `grial_rank<N>.bin` comienza con cuatro enteros nativos
 `x_offset, nx, ny, nz`. Si se reparte Y o Z, se agrega el desplazamiento
 correspondiente `y_offset` o `z_offset` antes de los datos. Los desplazamientos cuentan
 celdas desde cero y las dimensiones son locales. Siguen las
 conservadas y las primitivas FP64 de las celdas físicas en orden
-Fortran. VTK y observables globales de la ruta MPI corresponden a etapas posteriores.
+Fortran.
 
 | Procedimiento | Tipo | Responsabilidad | Fuente |
 |---|---|---|---|
 | `grial_mpi` | Programa | Arranque, vecinos, CFL, SSP-RK3 y archivo por rango | [grial_mpi.f90, L1](grial_mpi.f90#L1) |
-| `invalid_layout` | Subrutina | Rechazo del reparto o modo de halos solicitado | [grial_mpi.f90, L281](grial_mpi.f90#L281) |
-| `exchange_face_halos_nonblocking` | Subrutina | Intercambio de caras X, Y y Z con espera común | [grial_mpi.f90, L291](grial_mpi.f90#L291) |
-| `exchange_radial_halos` | Subrutina | Intercambio de primitivas con vecinos radiales | [grial_mpi.f90, L367](grial_mpi.f90#L367) |
-| `exchange_jet_axis_halos` | Subrutina | Cruce del eje del jet cilíndrico con el rango a media vuelta en phi | [grial_mpi.f90, L379](grial_mpi.f90#L379) |
-| `exchange_polar_halos` | Subrutina | Intercambio de primitivas con vecinos en Y | [grial_mpi.f90, L388](grial_mpi.f90#L388) |
-| `exchange_pole_halos` | Subrutina | Cruce de ambos polos con el rango a media vuelta en phi | [grial_mpi.f90, L401](grial_mpi.f90#L401) |
-| `exchange_axial_halos` | Subrutina | Intercambio de primitivas con vecinos en Z | [grial_mpi.f90, L420](grial_mpi.f90#L420) |
+| `synchronize_conservatives` | Subrutina | Convierte primitivas a conservadas al arrancar o tras inyectar | [grial_mpi.f90, L286](grial_mpi.f90#L286) |
+| `apply_mpi_density_mode` | Subrutina | Reduce el pico de densidad, inyecta el modo y registra el evento | [grial_mpi.f90, L300](grial_mpi.f90#L300) |
+| `invalid_layout` | Subrutina | Rechazo del reparto o modo de halos solicitado | [grial_mpi.f90, L313](grial_mpi.f90#L313) |
+| `exchange_face_halos_nonblocking` | Subrutina | Intercambio de caras X, Y y Z con espera común | [grial_mpi.f90, L323](grial_mpi.f90#L323) |
+| `exchange_radial_halos` | Subrutina | Intercambio de primitivas con vecinos radiales | [grial_mpi.f90, L399](grial_mpi.f90#L399) |
+| `exchange_jet_axis_halos` | Subrutina | Cruce del eje del jet cilíndrico con el rango a media vuelta en phi | [grial_mpi.f90, L411](grial_mpi.f90#L411) |
+| `exchange_polar_halos` | Subrutina | Intercambio de primitivas con vecinos en Y | [grial_mpi.f90, L420](grial_mpi.f90#L420) |
+| `exchange_pole_halos` | Subrutina | Cruce de ambos polos con el rango a media vuelta en phi | [grial_mpi.f90, L433](grial_mpi.f90#L433) |
+| `exchange_axial_halos` | Subrutina | Intercambio de primitivas con vecinos en Z | [grial_mpi.f90, L452](grial_mpi.f90#L452) |
 
 ## checkpoint_mpi — Guardado y reinicio por rango
 
@@ -332,13 +343,36 @@ reparto a `grial_mpi` y se indica el directorio de la generación
 mediante `GRIAL_RESTART_DIR`. Se puede cambiar `output_folder`.
 El lector verifica el manifiesto, la configuración efectiva y
 cada bloque, restaura los campos interiores, paso, tiempo y
-`dt_cfl`. Al comenzar la siguiente etapa se regeneran los halos.
+`dt_cfl`. El manifiesto V2 conserva los ajustes y el estado de
+la perturbación. Los checkpoints V1 se pueden abrir con
+`perturbation = none`. Al comenzar la siguiente etapa se regeneran
+los halos.
 
 | Procedimiento | Tipo | Responsabilidad | Fuente |
 |---|---|---|---|
-| `save_mpi_checkpoint` | Subrutina | Escribe y verifica los bloques por rango | [checkpoint_mpi.f90, L30](checkpoint_mpi.f90#L30) |
-| `load_mpi_checkpoint` | Subrutina | Carga y valida los bloques del mismo reparto | [checkpoint_mpi.f90, L155](checkpoint_mpi.f90#L155) |
-| `checkpoint_manifest` | Subrutina | Publica o valida el manifiesto de la generación | [checkpoint_mpi.f90, L209](checkpoint_mpi.f90#L209) |
+| `save_mpi_checkpoint` | Subrutina | Escribe y verifica los bloques por rango | [checkpoint_mpi.f90, L31](checkpoint_mpi.f90#L31) |
+| `ensure_output_directory` | Subrutina | Crea la ruta para checkpoints o diagnósticos | [checkpoint_mpi.f90, L90](checkpoint_mpi.f90#L90) |
+| `load_mpi_checkpoint` | Subrutina | Carga y valida los bloques del mismo reparto | [checkpoint_mpi.f90, L156](checkpoint_mpi.f90#L156) |
+| `checkpoint_manifest` | Subrutina | Publica o valida el manifiesto de la generación | [checkpoint_mpi.f90, L211](checkpoint_mpi.f90#L211) |
+
+## diagnostics_mpi — Modos, balances y evento del toro
+
+`ppi_diagnostics = true` activa los balances y, cuando se resuelve el
+azimut, los modos `m=1,2,3,4`. El rango 0 escribe
+`ppi_modes.dat`, `global_diagnostics.dat` y `perturbation_events.dat`
+en `output_folder/diagnostics_from_step_<paso>/`. Hay una muestra
+inicial en arranque en frío, luego una por `diagnostic_stride` y
+una al llegar a `final_time` si queda fuera de ese intervalo.
+Al reanudar se crea otro directorio, con el mismo calendario de pasos
+y sin repetir la muestra del checkpoint. Los archivos tienen las
+mismas columnas que en el ejecutable sin MPI.
+
+| Procedimiento | Tipo | Responsabilidad | Fuente |
+|---|---|---|---|
+| `open_mpi_diagnostics` | Subrutina | Crea la salida del tramo en el rango 0 | [diagnostics_mpi.f90, L20](diagnostics_mpi.f90#L20) |
+| `sample_mpi_diagnostics` | Subrutina | Reduce coeficientes, masas, extremos y conteos | [diagnostics_mpi.f90, L51](diagnostics_mpi.f90#L51) |
+| `record_mpi_perturbation` | Subrutina | Registra el tiempo y los parámetros de inyección | [diagnostics_mpi.f90, L81](diagnostics_mpi.f90#L81) |
+| `close_mpi_diagnostics` | Subrutina | Cierra las series del tramo | [diagnostics_mpi.f90, L93](diagnostics_mpi.f90#L93) |
 
 ## analysis/torus_initial_profiles — Programa auxiliar de perfiles del toro
 

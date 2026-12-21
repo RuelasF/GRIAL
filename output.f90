@@ -24,6 +24,15 @@ module output
   public :: initialize_numerical_output, write_numerical_diagnostics
   public :: initialize_radial_mass_output, accumulate_radial_mass_budget
 
+  character(len=*), parameter :: ppi_modes_header = &
+    '# t C0 ReC1 ImC1 A1 phase1 ReC2 ImC2 A2 phase2 ReC3 ImC3 A3 phase3 ReC4 ImC4 A4 phase4'
+  character(len=*), parameter :: global_diagnostics_header = &
+    '# t M_total M_disk J_phi rho_min p_min rho_max p_max v2_max N_atmosphere N_invalid'
+  character(len=*), parameter :: perturbation_events_header = '# t type seed amplitude mode'
+  character(len=*), parameter :: ppi_modes_format = '(*(ES24.16E3,1X))'
+  character(len=*), parameter :: global_diagnostics_format = '(9(ES24.16E3,1X),2(I0,1X))'
+  character(len=*), parameter :: perturbation_event_format = '(ES24.16E3,1X,2(I0,1X),2(ES24.16E3,1X))'
+
   ! La extracción Finn--Evans es un proxy de campo débil evaluado sobre el
   ! fluido GRHD. La distancia está expresada en las unidades geométricas del
   ! código y se registra en el manifiesto de cada corrida.
@@ -207,16 +216,11 @@ contains
     end if
     if (do_ppi_diagnostics) then
       file_name = trim(directory) // '/ppi_modes.dat'
-      call initialize_text_file(file_name, &
-        '# t C0 ReC1 ImC1 A1 phase1 ReC2 ImC2 A2 phase2 ReC3 ImC3 A3 phase3 ReC4 ImC4 A4 phase4', &
-        replace_existing)
+      call initialize_text_file(file_name, ppi_modes_header, replace_existing)
       file_name = trim(directory) // '/global_diagnostics.dat'
-      call initialize_text_file(file_name, &
-        '# t M_total M_disk J_phi rho_min p_min rho_max p_max v2_max N_atmosphere N_invalid', &
-        replace_existing)
+      call initialize_text_file(file_name, global_diagnostics_header, replace_existing)
       file_name = trim(directory) // '/perturbation_events.dat'
-      call initialize_text_file(file_name, &
-        '# t type seed amplitude mode', replace_existing)
+      call initialize_text_file(file_name, perturbation_events_header, replace_existing)
       if (trim(case_name) == 'KHI') then
         file_name = trim(directory) // '/khi_diagnostics.dat'
         call initialize_text_file(file_name, &
@@ -1139,15 +1143,28 @@ contains
 
 
   subroutine calc_ppi_modes(current_time)
-    implicit none
     real*8, intent(in) :: current_time
-    integer :: i, j, k, mode_m, base_index, unit_file
-    real*8 :: cell_volume, density_cut, azimuthal_mass, mode_phase
+    integer :: unit_file
     real*8 :: c0, c_real(PPI_MAX_MODE), c_imag(PPI_MAX_MODE)
     real*8 :: values(2 + 4 * PPI_MAX_MODE)
     character(len=512) :: file_name
 
     if (.not. do_ppi_diagnostics .or. nz < 2) return
+    call accumulate_ppi_modes(c0, c_real, c_imag)
+    call ppi_mode_values(current_time, c0, c_real, c_imag, values)
+
+    file_name = trim(output_folder) // '/' // trim(scheme_name) // '/ppi_modes.dat'
+    open(newunit=unit_file, file=trim(file_name), status='unknown', &
+         position='append', action='write')
+    write(unit_file, ppi_modes_format) values
+    close(unit_file)
+  end subroutine calc_ppi_modes
+
+
+  subroutine accumulate_ppi_modes(c0, c_real, c_imag)
+    real*8, intent(out) :: c0, c_real(PPI_MAX_MODE), c_imag(PPI_MAX_MODE)
+    integer :: i, j, k, mode_m
+    real*8 :: cell_volume, density_cut, azimuthal_mass
 
     cell_volume = dx * dy * dz
     density_cut = 1.0d3 * rho_floor
@@ -1173,6 +1190,15 @@ contains
       end do
     end do
 
+  end subroutine accumulate_ppi_modes
+
+
+  subroutine ppi_mode_values(current_time, c0, c_real, c_imag, values)
+    real*8, intent(in) :: current_time, c0, c_real(PPI_MAX_MODE), c_imag(PPI_MAX_MODE)
+    real*8, intent(out) :: values(2 + 4 * PPI_MAX_MODE)
+    integer :: mode_m, base_index
+    real*8 :: mode_phase
+
     values = 0.0d0
     values(1) = current_time
     values(2) = c0
@@ -1187,26 +1213,37 @@ contains
       end if
     end do
 
-    file_name = trim(output_folder) // '/' // trim(scheme_name) // '/ppi_modes.dat'
-    open(newunit=unit_file, file=trim(file_name), status='unknown', &
-         position='append', action='write')
-    write(unit_file, '(*(ES24.16E3,1X))') values
-    close(unit_file)
-  end subroutine calc_ppi_modes
+  end subroutine ppi_mode_values
 
 
   subroutine calc_global_diagnostics(current_time)
-    implicit none
     real*8, intent(in) :: current_time
-    integer :: i, j, k, ii, jj, unit_file
+    integer :: unit_file
+    integer(kind=8) :: counts(2)
+    real*8 :: totals(3), minima(2), maxima(3)
+    character(len=512) :: file_name
+
+    if (.not. do_ppi_diagnostics) return
+    call accumulate_global_diagnostics(totals, minima, maxima, counts)
+
+    file_name = trim(output_folder) // '/' // trim(scheme_name) // '/global_diagnostics.dat'
+    open(newunit=unit_file, file=trim(file_name), status='unknown', &
+         position='append', action='write')
+    write(unit_file, global_diagnostics_format) current_time, totals, minima, maxima, counts
+    close(unit_file)
+    if (trim(case_name) == 'KHI') call calc_khi_diagnostics(current_time)
+  end subroutine calc_global_diagnostics
+
+
+  subroutine accumulate_global_diagnostics(totals, minima, maxima, counts)
+    real*8, intent(out) :: totals(3), minima(2), maxima(3)
+    integer(kind=8), intent(out) :: counts(2)
+    integer :: i, j, k, ii, jj
     integer(kind=8) :: atmosphere_cells, invalid_cells
     real*8 :: cell_volume, density_cut, rho, pres, v_sq
     real*8 :: mass_total, disk_mass, angular_momentum
     real*8 :: rho_minimum, pressure_minimum, rho_maximum, pressure_maximum
     real*8 :: max_velocity_squared
-    character(len=512) :: file_name
-
-    if (.not. do_ppi_diagnostics) return
 
     cell_volume = dx * dy * dz
     density_cut = 1.0d3 * rho_floor
@@ -1261,15 +1298,11 @@ contains
       end do
     end do
 
-    file_name = trim(output_folder) // '/' // trim(scheme_name) // '/global_diagnostics.dat'
-    open(newunit=unit_file, file=trim(file_name), status='unknown', &
-         position='append', action='write')
-    write(unit_file, '(9(ES24.16E3,1X),2(I0,1X))') current_time, mass_total, disk_mass, &
-      angular_momentum, rho_minimum, pressure_minimum, rho_maximum, pressure_maximum, &
-      max_velocity_squared, atmosphere_cells, invalid_cells
-    close(unit_file)
-    if (trim(case_name) == 'KHI') call calc_khi_diagnostics(current_time)
-  end subroutine calc_global_diagnostics
+    totals = [mass_total, disk_mass, angular_momentum]
+    minima = [rho_minimum, pressure_minimum]
+    maxima = [rho_maximum, pressure_maximum, max_velocity_squared]
+    counts = [atmosphere_cells, invalid_cells]
+  end subroutine accumulate_global_diagnostics
 
   ! Caja periódica SRHD: balances de las variables realmente evolucionadas
   ! y amplitud del modo sembrado en cada interfaz original. Kz es un proxy
@@ -1323,7 +1356,7 @@ contains
     file_name = trim(output_folder) // '/' // trim(scheme_name) // '/perturbation_events.dat'
     open(newunit=unit_file, file=trim(file_name), status='unknown', &
          position='append', action='write')
-    write(unit_file, '(ES24.16E3,1X,2(I0,1X),2(ES24.16E3,1X))') current_time, &
+    write(unit_file, perturbation_event_format) current_time, &
       perturbation_type, perturbation_seed, perturbation_amplitude, perturbation_mode
     close(unit_file)
   end subroutine write_perturbation_event
